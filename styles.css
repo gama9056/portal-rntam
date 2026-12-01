@@ -91,11 +91,17 @@ body {
   color: #ffffff;
 }
 
-/* Contenido */
+/* Contenido General */
 .container {
   max-width: 960px;
   margin: 2rem auto;
   padding: 0 1.25rem;
+  transition: max-width 0.2s ease;
+}
+
+.container.wide-mode {
+  max-width: 1380px;
+  margin: 1.5rem auto;
 }
 
 .tab-content { display: none; }
@@ -123,7 +129,8 @@ body {
   gap: 1rem;
 }
 
-.card {
+.card,
+.panel-card {
   background: #ffffff;
   padding: 1.25rem;
   border-radius: 8px;
@@ -220,20 +227,320 @@ body {
   max-width: 450px;
 }
 
-.form input {
-  padding: 0.75rem;
+.form input,
+.form select {
+  padding: 0.7rem;
   border: 1px solid #cbd2d9;
   border-radius: 6px;
+  font-size: 0.92rem;
 }
 
 .btn-primary {
   background: #1b4332;
   color: #ffffff;
   border: none;
-  padding: 0.75rem;
+  padding: 0.75rem 1rem;
   border-radius: 6px;
   cursor: pointer;
   font-weight: 600;
 }
 
-.btn-primary:hover { background: #2d6a4f; }
+.btn-primary:hover:not(:disabled) { background: #2d6a4f; }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-sm { font-size: 0.85rem; padding: 0.5rem 0.85rem; }
+
+.btn-secondary {
+  background: #e8f5e9;
+  color: #1b4332;
+  border: 1px solid #b7e4c7;
+  padding: 0.45rem 0.75rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.btn-secondary:hover { background: #b7e4c7; }
+
+/* ================= MÓDULO PERSONAL (45% / 55%) ================= */
+.personal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.col-left,
+.col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.roster-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.roster-header h2 {
+  font-size: 1.1rem;
+  color: #1b4332;
+}
+
+.roster-toolbar {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.filter-label {
+  color: #52606d;
+  font-size: 0.82rem;
+}
+
+.search-compact {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #cbd2d9;
+  border-radius: 6px;
+  margin-bottom: 0.85rem;
+}
+
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 0.6rem;
+  max-height: 265px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.avatar-card {
+  background: #f8faf9;
+  border: 2px solid #d8e2dc;
+  border-radius: 8px;
+  padding: 0.35rem;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.avatar-card:hover {
+  transform: translateY(-2px);
+  border-color: #52b788;
+}
+
+.avatar-card.selected {
+  border-color: #d97706;
+  background: #fffbeb;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.2);
+}
+
+.avatar-card img {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+  margin: 0 auto 0.25rem;
+}
+
+.avatar-card span {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #1f2933;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.empty-roster {
+  grid-column: 1 / -1;
+  color: #52606d;
+  font-size: 0.9rem;
+  padding: 1rem 0;
+}
+
+/* Ficha Técnica + Radar */
+.detail-split {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 1rem;
+  align-items: center;
+}
+
+.detail-avatar {
+  width: 88px;
+  height: 88px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 3px solid #1b4332;
+  margin-bottom: 0.5rem;
+}
+
+.detail-info h3 {
+  font-size: 1.05rem;
+  color: #1b4332;
+}
+
+.detail-sub {
+  font-size: 0.85rem;
+  color: #52606d;
+  margin-bottom: 0.75rem;
+}
+
+.detail-specs {
+  list-style: none;
+  font-size: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.9rem;
+}
+
+.badge-pvc {
+  background: #d8f3dc;
+  color: #1b4332;
+  padding: 0.15rem 0.5rem;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.detail-radar h4 {
+  text-align: center;
+  font-size: 0.9rem;
+  color: #1b4332;
+  margin-bottom: 0.4rem;
+}
+
+.radar-wrapper {
+  position: relative;
+  height: 235px;
+  width: 100%;
+}
+
+/* Mapa y Métricas Derecha */
+.map-header {
+  margin-bottom: 0.75rem;
+}
+
+.map-header h2 {
+  font-size: 1.1rem;
+  color: #1b4332;
+}
+
+.map-header small {
+  color: #52606d;
+}
+
+#mapa-rntam {
+  width: 100%;
+  height: 390px;
+  border-radius: 8px;
+  border: 1px solid #cbd2d9;
+  z-index: 1;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+.stats-grid .card h3 {
+  font-size: 0.88rem;
+  color: #52606d;
+}
+
+.stats-grid .metric {
+  font-size: 1.65rem;
+}
+
+/* Modal de Edición */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 9999;
+}
+
+.modal-card {
+  background: #ffffff;
+  border-radius: 10px;
+  width: 100%;
+  max-width: 440px;
+  padding: 1.5rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  color: #1b4332;
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  cursor: pointer;
+  color: #52606d;
+}
+
+.field-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #1f2933;
+}
+
+.skills-inputs {
+  margin-top: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  background: #f4f6f5;
+  padding: 0.75rem;
+  border-radius: 6px;
+}
+
+.skill-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.skill-row label {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.skill-row select {
+  width: 195px;
+  padding: 0.4rem 0.5rem;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 960px) {
+  .personal-layout,
+  .detail-split,
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -5,7 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Portal RNTAM - Vigilancia y Control</title>
   <link rel="stylesheet" href="styles.css">
+
+  <!-- Supabase JS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Leaflet.js (Mapa Interactivo RNTAM) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Chart.js (Gráfico de Radar tipo Dota 2) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -33,13 +42,14 @@
       <nav class="nav">
         <button class="nav-btn active" data-tab="inicio">Inicio</button>
         <button class="nav-btn" data-tab="documentos">Documentos</button>
+        <button class="nav-btn" data-tab="personal">Personal</button>
         <button class="nav-btn" data-tab="mapas">Mapas y Visores</button>
         <button id="nav-registrar" class="nav-btn hidden" data-tab="registrar">Subir / Registrar</button>
         <button id="btn-logout" class="nav-btn logout-btn">Salir</button>
       </nav>
     </header>
 
-    <main class="container">
+    <main id="main-container" class="container">
       <!-- Pestaña 1: Inicio -->
       <section id="inicio" class="tab-content active">
         <h2>Panel Principal</h2>
@@ -54,7 +64,7 @@
           </div>
           <div class="card">
             <h3>Sectores monitoreados</h3>
-            <p class="metric">4</p>
+            <p class="metric">9</p>
           </div>
           <div class="card">
             <h3>Base de datos</h3>
@@ -70,14 +80,110 @@
         <ul id="lista-docs" class="doc-list"></ul>
       </section>
 
-      <!-- Pestaña 3: Mapas -->
+      <!-- Pestaña 3: Personal RNTAM -->
+      <section id="personal" class="tab-content">
+        <div class="personal-layout">
+
+          <!-- COLUMNA IZQUIERDA (45%): Roster + Ficha Técnica -->
+          <div class="col-left">
+
+            <!-- Parte Superior: Cuadrícula de Avatares -->
+            <div class="panel-card">
+              <div class="roster-header">
+                <div>
+                  <h2>Personal RNTAM</h2>
+                  <small id="filtro-activo-texto" class="filter-label">Mostrando: Todos los sectores</small>
+                </div>
+                <div class="roster-toolbar">
+                  <button id="btn-importar-csv" class="btn-secondary hidden" title="Carga masiva desde CSV">Importar CSV</button>
+                  <input type="file" id="input-csv-personal" accept=".csv" class="hidden">
+                  <button id="btn-ver-todos" class="btn-secondary">Mostrar todos</button>
+                </div>
+              </div>
+
+              <input
+                type="text"
+                id="buscador-personal"
+                class="search-compact"
+                placeholder="Buscar por nombre, apellido o DNI..."
+              >
+
+              <div id="roster-grid" class="roster-grid"></div>
+            </div>
+
+            <!-- Parte Inferior: Detalle del Perfil Seleccionado -->
+            <div class="panel-card">
+              <div class="detail-split">
+                <!-- Sub-columna izquierda: Datos personales -->
+                <div class="detail-info">
+                  <img id="det-foto" class="detail-avatar" src="" alt="Foto del personal">
+                  <h3 id="det-nombre">Selecciona un compañero</h3>
+                  <p id="det-cargo" class="detail-sub">-</p>
+
+                  <ul class="detail-specs">
+                    <li><strong>Edad:</strong> <span id="det-edad">-</span></li>
+                    <li><strong>Modalidad:</strong> <span id="det-modalidad">-</span></li>
+                    <li><strong>PVC Asignado:</strong> <span id="det-pvc" class="badge-pvc">-</span></li>
+                  </ul>
+
+                  <button id="btn-abrir-modal" class="btn-primary btn-sm hidden" disabled>
+                    Editar Perfil / Skills
+                  </button>
+                </div>
+
+                <!-- Sub-columna derecha: Gráfico de Radar (Dota 2 Style) -->
+                <div class="detail-radar">
+                  <h4>Matriz de Habilidades</h4>
+                  <div class="radar-wrapper">
+                    <canvas id="radar-skills"></canvas>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- COLUMNA DERECHA (55%): Mapa Interactivo + Estadísticas -->
+          <div class="col-right">
+
+            <!-- Parte Superior: Mapa Leaflet -->
+            <div class="panel-card">
+              <div class="map-header">
+                <h2>Puestos de Vigilancia y Control (RNTAM)</h2>
+                <small>Haz clic en un marcador para filtrar al personal asignado a ese PVC</small>
+              </div>
+              <div id="mapa-rntam"></div>
+            </div>
+
+            <!-- Parte Inferior: 3 Tarjetas de Estadísticas Dinámicas -->
+            <div class="stats-grid">
+              <div class="card">
+                <h3>Total Personal</h3>
+                <p id="stat-total" class="metric">0</p>
+              </div>
+              <div class="card">
+                <h3>Promedio de Edad</h3>
+                <p id="stat-edad" class="metric">--</p>
+              </div>
+              <div class="card">
+                <h3>Operadores Fluviales/Terrestres</h3>
+                <p id="stat-operadores" class="metric ok">0</p>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Pestaña 4: Mapas y Visores -->
       <section id="mapas" class="tab-content">
         <h2>Mapas y Visores</h2>
         <p class="subtitle">Aquí incrustaremos los mapas interactivos, rutas y capas geográficas.</p>
         <div class="placeholder-box">Espacio reservado para visor cartográfico</div>
       </section>
 
-      <!-- Pestaña 4: Registrar (Solo visible para Administrador) -->
+      <!-- Pestaña 5: Registrar Documentos (Solo Admin) -->
       <section id="registrar" class="tab-content">
         <h2>Registrar Documento</h2>
         <p class="subtitle">Los registros se guardan automáticamente en la nube para todo el equipo.</p>
@@ -90,6 +196,90 @@
         </form>
       </section>
     </main>
+  </div>
+
+  <!-- MODAL DE EDICIÓN DE PERFIL / SKILLS (SOLO ADMIN) -->
+  <div id="modal-editar-personal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-titulo">Editar Perfil / Skills</h3>
+        <button id="btn-cerrar-modal" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-editar-personal" class="form">
+        <input type="hidden" id="edit-id">
+
+        <label class="field-label">PVC Asignado</label>
+        <select id="edit-pvc" required>
+          <option value="Sede Central">Sede Central</option>
+          <option value="Huisene">Huisene</option>
+          <option value="Briolo">Briolo</option>
+          <option value="Sandoval">Sandoval</option>
+          <option value="Jorge Chávez">Jorge Chávez</option>
+          <option value="La Torre">La Torre</option>
+          <option value="Malinowski">Malinowski</option>
+          <option value="Yarinal">Yarinal</option>
+          <option value="Azul">Azul</option>
+          <option value="Otorongo">Otorongo</option>
+        </select>
+
+        <label class="field-label">Fecha de Nacimiento</label>
+        <input type="date" id="edit-nacimiento">
+
+        <div class="skills-inputs">
+          <div class="skill-row">
+            <label>Moto</label>
+            <select id="edit-moto">
+              <option value="0">0 - Sin conocimiento</option>
+              <option value="1">1 - Básico</option>
+              <option value="2">2 - Intermedio</option>
+              <option value="3">3 - Avanzado</option>
+            </select>
+          </div>
+          <div class="skill-row">
+            <label>Carro</label>
+            <select id="edit-carro">
+              <option value="0">0 - Sin conocimiento</option>
+              <option value="1">1 - Básico</option>
+              <option value="2">2 - Intermedio</option>
+              <option value="3">3 - Avanzado</option>
+            </select>
+          </div>
+          <div class="skill-row">
+            <label>Carguero</label>
+            <select id="edit-carguero">
+              <option value="0">0 - Sin conocimiento</option>
+              <option value="1">1 - Básico</option>
+              <option value="2">2 - Intermedio</option>
+              <option value="3">3 - Avanzado</option>
+            </select>
+          </div>
+          <div class="skill-row">
+            <label>Peque-peque</label>
+            <select id="edit-peque">
+              <option value="0">0 - Sin conocimiento</option>
+              <option value="1">1 - Básico</option>
+              <option value="2">2 - Intermedio</option>
+              <option value="3">3 - Avanzado</option>
+            </select>
+          </div>
+          <div class="skill-row">
+            <label>Fuera de borda</label>
+            <select id="edit-fuera">
+              <option value="0">0 - Sin conocimiento</option>
+              <option value="1">1 - Básico</option>
+              <option value="2">2 - Intermedio</option>
+              <option value="3">3 - Avanzado</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancelar-modal" class="btn-secondary">Cancelar</button>
+          <button type="submit" class="btn-primary">Guardar Cambios</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script src="app.js"></script>
