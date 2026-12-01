@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Portal RNTAM - Vigilancia y Control</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Portal RNTAM</h1>
+      <span>Vigilancia y Control</span>
+    </div>
+    <nav class="nav">
+      <button class="nav-btn active" data-tab="inicio">Inicio</button>
+      <button class="nav-btn" data-tab="documentos">Documentos</button>
+      <button class="nav-btn" data-tab="mapas">Mapas y Visores</button>
+      <button class="nav-btn" data-tab="registrar">Subir / Registrar</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- Pestaña 1: Inicio -->
+    <section id="inicio" class="tab-content active">
+      <h2>Panel Principal</h2>
+      <p class="subtitle">Repositorio centralizado de información operativa y documentaria.</p>
+      <div class="cards">
+        <div class="card">
+          <h3>Documentos activos</h3>
+          <p class="metric">3</p>
+        </div>
+        <div class="card">
+          <h3>Sectores monitoreados</h3>
+          <p class="metric">4</p>
+        </div>
+        <div class="card">
+          <h3>Estado del sistema</h3>
+          <p class="metric ok">En línea</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pestaña 2: Documentos -->
+    <section id="documentos" class="tab-content">
+      <h2>Documentos y Reportes</h2>
+      <input type="text" id="buscador" class="search" placeholder="Buscar por título, sector o responsable...">
+      <ul id="lista-docs" class="doc-list"></ul>
+    </section>
+
+    <!-- Pestaña 3: Mapas -->
+    <section id="mapas" class="tab-content">
+      <h2>Mapas y Visores</h2>
+      <p class="subtitle">Aquí incrustaremos los mapas interactivos, rutas y capas geográficas.</p>
+      <div class="placeholder-box">Espacio reservado para visor cartográfico</div>
+    </section>
+
+    <!-- Pestaña 4: Registrar -->
+    <section id="registrar" class="tab-content">
+      <h2>Registrar Documento</h2>
+      <p class="subtitle">En la Fase 2 conectaremos este formulario con inicio de sesión y base de datos.</p>
+      <form id="form-doc" class="form">
+        <input type="text" id="titulo" placeholder="Título del documento" required>
+        <input type="text" id="sector" placeholder="Sector / PVC (ej. PVC Azul)" required>
+        <input type="text" id="responsable" placeholder="Responsable" required>
+        <button type="submit" class="btn-primary">Agregar a la lista (Prueba)</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
