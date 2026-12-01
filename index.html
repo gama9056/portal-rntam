@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Portal RNTAM - Vigilancia y Control</title>
   <link rel="stylesheet" href="styles.css">
-  <!-- Librería oficial de Supabase -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -24,7 +23,7 @@
     </div>
   </div>
 
-  <!-- PORTAL PRINCIPAL (Oculto hasta iniciar sesión) -->
+  <!-- PORTAL PRINCIPAL -->
   <div id="app-screen" class="hidden">
     <header class="topbar">
       <div class="brand">
@@ -35,7 +34,7 @@
         <button class="nav-btn active" data-tab="inicio">Inicio</button>
         <button class="nav-btn" data-tab="documentos">Documentos</button>
         <button class="nav-btn" data-tab="mapas">Mapas y Visores</button>
-        <button class="nav-btn" data-tab="registrar">Subir / Registrar</button>
+        <button id="nav-registrar" class="nav-btn hidden" data-tab="registrar">Subir / Registrar</button>
         <button id="btn-logout" class="nav-btn logout-btn">Salir</button>
       </nav>
     </header>
@@ -44,7 +43,10 @@
       <!-- Pestaña 1: Inicio -->
       <section id="inicio" class="tab-content active">
         <h2>Panel Principal</h2>
-        <p class="subtitle">Bienvenido, <span id="user-email"></span></p>
+        <p class="subtitle">
+          Bienvenido, <span id="user-email"></span>
+          <span id="user-role" class="role-badge"></span>
+        </p>
         <div class="cards">
           <div class="card">
             <h3>Documentos registrados</h3>
@@ -75,7 +77,7 @@
         <div class="placeholder-box">Espacio reservado para visor cartográfico</div>
       </section>
 
-      <!-- Pestaña 4: Registrar -->
+      <!-- Pestaña 4: Registrar (Solo visible para Administrador) -->
       <section id="registrar" class="tab-content">
         <h2>Registrar Documento</h2>
         <p class="subtitle">Los registros se guardan automáticamente en la nube para todo el equipo.</p>
@@ -83,7 +85,7 @@
           <input type="text" id="titulo" placeholder="Título del documento" required>
           <input type="text" id="sector" placeholder="Sector / PVC (ej. PVC Otorongo)" required>
           <input type="text" id="responsable" placeholder="Responsable" required>
-          <input type="url" id="enlace" placeholder="Enlace al archivo o carpeta (Google Drive, opcional)">
+          <input type="url" id="enlace" placeholder="Pega aquí el enlace compartido de Google Drive (opcional)">
           <button type="submit" class="btn-primary">Guardar en el portal</button>
         </form>
       </section>

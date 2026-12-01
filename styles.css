@@ -106,6 +106,17 @@ body {
   margin: 0.5rem 0 1.5rem;
 }
 
+.role-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: #d8f3dc;
+  color: #1b4332;
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -158,10 +169,16 @@ body {
 
 .doc-item small { color: #52606d; }
 
+.doc-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 .doc-link {
   background: #e8f5e9;
   color: #1b4332;
-  padding: 0.4rem 0.75rem;
+  padding: 0.45rem 0.8rem;
   border-radius: 5px;
   text-decoration: none;
   font-size: 0.85rem;
@@ -169,6 +186,23 @@ body {
 }
 
 .doc-link:hover { background: #b7e4c7; }
+
+.btn-delete {
+  background: #ffe5e5;
+  color: #9d0208;
+  border: 1px solid #f5b7b1;
+  padding: 0.45rem 0.8rem;
+  border-radius: 5px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-delete:hover {
+  background: #c1121f;
+  color: #ffffff;
+  border-color: #c1121f;
+}
 
 .placeholder-box {
   background: #ffffff;

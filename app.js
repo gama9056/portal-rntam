@@ -9,28 +9,49 @@ const appScreen = document.getElementById("app-screen");
 const loginForm = document.getElementById("login-form");
 const loginError = document.getElementById("login-error");
 const userEmailSpan = document.getElementById("user-email");
+const userRoleSpan = document.getElementById("user-role");
+const navRegistrar = document.getElementById("nav-registrar");
 const listaDocs = document.getElementById("lista-docs");
 const buscador = document.getElementById("buscador");
 const metricDocs = document.getElementById("metric-docs");
 
 let documentosCache = [];
+let esAdmin = false;
 
-// 2. Verificar si ya hay sesión activa al abrir la página
+// 2. Verificar sesión activa y rol del usuario
 async function verificarSesion() {
   const { data: { session } } = await db.auth.getSession();
   if (session) {
-    mostrarPortal(session.user);
+    await mostrarPortal(session.user);
   } else {
     loginScreen.classList.remove("hidden");
     appScreen.classList.add("hidden");
   }
 }
 
-function mostrarPortal(user) {
+async function mostrarPortal(user) {
   loginScreen.classList.add("hidden");
   appScreen.classList.remove("hidden");
   userEmailSpan.textContent = user.email;
-  cargarDocumentos();
+
+  // Consultar el rol en la tabla perfiles
+  const { data: perfil } = await db
+    .from("perfiles")
+    .select("rol")
+    .eq("id", user.id)
+    .single();
+
+  esAdmin = perfil?.rol === "admin";
+
+  if (esAdmin) {
+    navRegistrar.classList.remove("hidden");
+    userRoleSpan.textContent = "Administrador";
+  } else {
+    navRegistrar.classList.add("hidden");
+    userRoleSpan.textContent = "Consulta";
+  }
+
+  await cargarDocumentos();
 }
 
 // 3. Iniciar sesión
@@ -47,13 +68,14 @@ loginForm.addEventListener("submit", async (e) => {
     loginError.textContent = "Correo o contraseña incorrectos.";
   } else {
     loginForm.reset();
-    mostrarPortal(data.user);
+    await mostrarPortal(data.user);
   }
 });
 
 // 4. Cerrar sesión
 document.getElementById("btn-logout").addEventListener("click", async () => {
   await db.auth.signOut();
+  esAdmin = false;
   loginScreen.classList.remove("hidden");
   appScreen.classList.add("hidden");
 });
@@ -71,7 +93,7 @@ botones.forEach(boton => {
   });
 });
 
-// 6. Cargar documentos reales desde Supabase
+// 6. Cargar y mostrar documentos
 async function cargarDocumentos() {
   const { data, error } = await db
     .from("documentos")
@@ -86,6 +108,10 @@ async function cargarDocumentos() {
   documentosCache = data;
   metricDocs.textContent = data.length;
   renderizarDocs(buscador.value);
+}
+
+function escaparAtributo(texto) {
+  return String(texto).replace(/"/g, "&quot;");
 }
 
 function renderizarDocs(filtro = "") {
@@ -106,8 +132,13 @@ function renderizarDocs(filtro = "") {
   filtrados.forEach(doc => {
     const li = document.createElement("li");
     li.className = "doc-item";
+
     const botonEnlace = doc.enlace
       ? `<a href="${doc.enlace}" target="_blank" class="doc-link">Abrir enlace</a>`
+      : "";
+
+    const botonEliminar = esAdmin
+      ? `<button class="btn-delete" data-id="${doc.id}" data-titulo="${escaparAtributo(doc.titulo)}">Eliminar</button>`
       : "";
 
     li.innerHTML = `
@@ -115,7 +146,10 @@ function renderizarDocs(filtro = "") {
         <strong>${doc.titulo}</strong><br>
         <small>Sector: ${doc.sector} | Responsable: ${doc.responsable}</small>
       </div>
-      ${botonEnlace}
+      <div class="doc-actions">
+        ${botonEnlace}
+        ${botonEliminar}
+      </div>
     `;
     listaDocs.appendChild(li);
   });
@@ -123,9 +157,28 @@ function renderizarDocs(filtro = "") {
 
 buscador.addEventListener("input", e => renderizarDocs(e.target.value));
 
-// 7. Guardar nuevo documento en Supabase
+// 7. Eliminar documento (solo Administrador)
+listaDocs.addEventListener("click", async (e) => {
+  if (!e.target.classList.contains("btn-delete") || !esAdmin) return;
+
+  const id = e.target.dataset.id;
+  const titulo = e.target.dataset.titulo;
+
+  if (!confirm(`¿Seguro que deseas eliminar "${titulo}"?`)) return;
+
+  const { error } = await db.from("documentos").delete().eq("id", id);
+
+  if (error) {
+    alert("No se pudo eliminar: " + error.message);
+  } else {
+    await cargarDocumentos();
+  }
+});
+
+// 8. Guardar nuevo documento (solo Administrador)
 document.getElementById("form-doc").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!esAdmin) return;
 
   const nuevoDoc = {
     titulo: document.getElementById("titulo").value,
@@ -141,7 +194,7 @@ document.getElementById("form-doc").addEventListener("submit", async (e) => {
   } else {
     e.target.reset();
     await cargarDocumentos();
-    alert("¡Documento guardado en la nube!");
+    alert("¡Documento guardado en el portal!");
   }
 });
 
