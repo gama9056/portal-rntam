@@ -10,6 +10,41 @@ body {
   color: #1f2933;
 }
 
+.hidden {
+  display: none !important;
+}
+
+/* Login */
+.login-wrapper {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: linear-gradient(135deg, #1b4332, #2d6a4f);
+}
+
+.login-card {
+  background: #ffffff;
+  padding: 2rem;
+  border-radius: 10px;
+  width: 100%;
+  max-width: 380px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.login-card h1 {
+  color: #1b4332;
+  margin-bottom: 0.25rem;
+}
+
+.error-msg {
+  color: #c1121f;
+  font-size: 0.85rem;
+  min-height: 1.2rem;
+}
+
+/* Barra superior */
 .topbar {
   background: #1b4332;
   color: #ffffff;
@@ -21,14 +56,8 @@ body {
   gap: 1rem;
 }
 
-.brand h1 {
-  font-size: 1.25rem;
-}
-
-.brand span {
-  font-size: 0.85rem;
-  color: #b7e4c7;
-}
+.brand h1 { font-size: 1.25rem; }
+.brand span { font-size: 0.85rem; color: #b7e4c7; }
 
 .nav {
   display: flex;
@@ -51,19 +80,26 @@ body {
   border-color: #95d5b2;
 }
 
+.logout-btn {
+  border-color: #f4a261;
+  color: #ffd6a5;
+}
+
+.logout-btn:hover {
+  background: #9d0208;
+  border-color: #9d0208;
+  color: #ffffff;
+}
+
+/* Contenido */
 .container {
   max-width: 960px;
   margin: 2rem auto;
   padding: 0 1.25rem;
 }
 
-.tab-content {
-  display: none;
-}
-
-.tab-content.active {
-  display: block;
-}
+.tab-content { display: none; }
+.tab-content.active { display: block; }
 
 .subtitle {
   color: #52606d;
@@ -90,9 +126,7 @@ body {
   color: #1b4332;
 }
 
-.metric.ok {
-  color: #2d6a4f;
-}
+.metric.ok { color: #2d6a4f; }
 
 .search {
   width: 100%;
@@ -115,11 +149,26 @@ body {
   border-radius: 8px;
   border-left: 4px solid #2d6a4f;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
 }
 
-.doc-item small {
-  color: #52606d;
+.doc-item small { color: #52606d; }
+
+.doc-link {
+  background: #e8f5e9;
+  color: #1b4332;
+  padding: 0.4rem 0.75rem;
+  border-radius: 5px;
+  text-decoration: none;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
+
+.doc-link:hover { background: #b7e4c7; }
 
 .placeholder-box {
   background: #ffffff;
@@ -153,6 +202,4 @@ body {
   font-weight: 600;
 }
 
-.btn-primary:hover {
-  background: #2d6a4f;
-}
+.btn-primary:hover { background: #2d6a4f; }
