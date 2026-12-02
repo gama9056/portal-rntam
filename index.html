@@ -63,8 +63,8 @@
             <p id="metric-docs" class="metric">0</p>
           </div>
           <div class="card">
-            <h3>Sectores monitoreados</h3>
-            <p class="metric">9</p>
+            <h3>Puestos y sedes</h3>
+            <p class="metric">11</p>
           </div>
           <div class="card">
             <h3>Base de datos</h3>
@@ -80,99 +80,174 @@
         <ul id="lista-docs" class="doc-list"></ul>
       </section>
 
-      <!-- Pestaña 3: Personal RNTAM -->
+      <!-- Pestaña 3: Personal RNTAM (Pantalla completa: Izq Roster / Der Mapa + Estadísticas) -->
       <section id="personal" class="tab-content">
         <div class="personal-layout">
 
-          <!-- COLUMNA IZQUIERDA (45%): Roster + Ficha Técnica -->
-          <div class="col-left">
+          <!-- COLUMNA IZQUIERDA: Solo Roster de Personal -->
+          <div class="panel-card roster-full">
+            <div class="roster-header">
+              <div>
+                <h2>Personal RNTAM</h2>
+                <small id="filtro-activo-texto" class="filter-label">Mostrando: Todos los sectores (0)</small>
+              </div>
+              <button id="btn-nuevo-personal" class="btn-primary btn-sm hidden">+ Agregar Personal</button>
+            </div>
 
-            <!-- Parte Superior: Cuadrícula de Avatares -->
-            <div class="panel-card">
-              <div class="roster-header">
+            <!-- Barra de Filtros y Buscador -->
+            <div class="filter-bar">
+              <select id="filtro-pvc" class="filter-select" title="Filtrar por Puesto o Sede">
+                <option value="">Mostrar todos (Todos los puestos)</option>
+                <option value="Sede Central">Sede Administrativa RNTAM</option>
+                <option value="Base Temporal Fátima">Base Temporal Fátima</option>
+                <option value="Huisene">PVC Huisene</option>
+                <option value="Briolo">PVC Briolo</option>
+                <option value="Sandoval">PVC Sandoval</option>
+                <option value="Jorge Chávez">PVC Jorge Chávez</option>
+                <option value="La Torre">PVC La Torre</option>
+                <option value="Malinowski">PVC Malinowski</option>
+                <option value="Yarinal">PVC Yarinal</option>
+                <option value="Azul">PVC Azul</option>
+                <option value="Otorongo">PVC Otorongo</option>
+              </select>
+
+              <select id="filtro-modalidad" class="filter-select" title="Filtrar por Modalidad o Habilidad">
+                <option value="">Todas las modalidades / skills</option>
+                <option value="LEY_31991">Ley N° 31991</option>
+                <option value="CAS">Personal CAS</option>
+                <option value="LOCADOR">Locadores (Orden de Servicio)</option>
+                <option value="SKILL_CARRO">Operadores de Carro (Niv. 1-3)</option>
+                <option value="SKILL_MOTO">Operadores de Moto (Niv. 1-3)</option>
+                <option value="SKILL_FLUVIAL">Operadores Fluviales (Niv. 1-3)</option>
+              </select>
+            </div>
+
+            <input
+              type="text"
+              id="buscador-personal"
+              class="search-compact"
+              placeholder="Buscar por nombre, apellido, DNI o cargo..."
+            >
+
+            <div id="roster-grid" class="roster-grid"></div>
+          </div>
+
+          <!-- COLUMNA DERECHA: Mapa arriba + Estadísticas abajo -->
+          <div class="col-right">
+
+            <!-- Superior Derecha: Mapa Interactivo RNTAM -->
+            <div class="panel-card map-card">
+              <div class="map-header">
                 <div>
-                  <h2>Personal RNTAM</h2>
-                  <small id="filtro-activo-texto" class="filter-label">Mostrando: Todos los sectores</small>
+                  <h2>Puestos de Vigilancia, Base Temporal y Sede RNTAM</h2>
+                  <small>Haz clic en un marcador para filtrar el personal asignado</small>
                 </div>
-                <div class="roster-toolbar">
-                  <button id="btn-importar-csv" class="btn-secondary hidden" title="Carga masiva desde CSV">Importar CSV</button>
-                  <input type="file" id="input-csv-personal" accept=".csv" class="hidden">
-                  <button id="btn-ver-todos" class="btn-secondary">Mostrar todos</button>
+                <div class="map-legend">
+                  <span class="legend-item"><i class="dot dot-pvc"></i>PVC (9)</span>
+                  <span class="legend-item"><i class="dot dot-base"></i>Base Temporal</span>
+                  <span class="legend-item"><i class="dot dot-sede"></i>Sede Admin.</span>
+                </div>
+              </div>
+              <div id="mapa-rntam"></div>
+            </div>
+
+            <!-- Inferior Derecha: Panel Estadístico Completo -->
+            <div class="panel-card stats-panel">
+              <h3 class="stats-section-title">Resumen de Personal</h3>
+              <div class="kpi-grid">
+                <div class="kpi-box kpi-main">
+                  <span>Total Personal</span>
+                  <strong id="stat-total">0</strong>
+                </div>
+                <div class="kpi-box">
+                  <span>Personal CAS</span>
+                  <strong id="stat-cas">0</strong>
+                </div>
+                <div class="kpi-box">
+                  <span>Ley N° 31991</span>
+                  <strong id="stat-ley">0</strong>
+                </div>
+                <div class="kpi-box">
+                  <span>Locadores (OS)</span>
+                  <strong id="stat-locador">0</strong>
                 </div>
               </div>
 
-              <input
-                type="text"
-                id="buscador-personal"
-                class="search-compact"
-                placeholder="Buscar por nombre, apellido o DNI..."
-              >
-
-              <div id="roster-grid" class="roster-grid"></div>
-            </div>
-
-            <!-- Parte Inferior: Detalle del Perfil Seleccionado -->
-            <div class="panel-card">
-              <div class="detail-split">
-                <!-- Sub-columna izquierda: Datos personales -->
-                <div class="detail-info">
-                  <img id="det-foto" class="detail-avatar" src="" alt="Foto del personal">
-                  <h3 id="det-nombre">Selecciona un compañero</h3>
-                  <p id="det-cargo" class="detail-sub">-</p>
-
-                  <ul class="detail-specs">
-                    <li><strong>Edad:</strong> <span id="det-edad">-</span></li>
-                    <li><strong>Modalidad:</strong> <span id="det-modalidad">-</span></li>
-                    <li><strong>PVC Asignado:</strong> <span id="det-pvc" class="badge-pvc">-</span></li>
-                  </ul>
-
-                  <button id="btn-abrir-modal" class="btn-primary btn-sm hidden" disabled>
-                    Editar Perfil / Skills
-                  </button>
+              <h3 class="stats-section-title">Habilidades de Conducción y Operación</h3>
+              <div class="skills-stats-primary">
+                <!-- Operadores de Carro -->
+                <div class="skill-stat-card">
+                  <div class="skill-stat-head">
+                    <strong>Operadores de Carro</strong>
+                    <span class="skill-op-badge"><b id="carro-op">0</b> habilitados</span>
+                  </div>
+                  <div class="level-pills">
+                    <div class="pill pill-avz"><span>Avanzado</span><b id="carro-avz">0</b></div>
+                    <div class="pill pill-int"><span>Intermedio</span><b id="carro-int">0</b></div>
+                    <div class="pill pill-bas"><span>Básico</span><b id="carro-bas">0</b></div>
+                    <div class="pill pill-nul"><span>Nulo</span><b id="carro-nul">0</b></div>
+                  </div>
                 </div>
 
-                <!-- Sub-columna derecha: Gráfico de Radar (Dota 2 Style) -->
-                <div class="detail-radar">
-                  <h4>Matriz de Habilidades</h4>
-                  <div class="radar-wrapper">
-                    <canvas id="radar-skills"></canvas>
+                <!-- Operadores de Moto -->
+                <div class="skill-stat-card">
+                  <div class="skill-stat-head">
+                    <strong>Operadores de Moto</strong>
+                    <span class="skill-op-badge"><b id="moto-op">0</b> habilitados</span>
+                  </div>
+                  <div class="level-pills">
+                    <div class="pill pill-avz"><span>Avanzado</span><b id="moto-avz">0</b></div>
+                    <div class="pill pill-int"><span>Intermedio</span><b id="moto-int">0</b></div>
+                    <div class="pill pill-bas"><span>Básico</span><b id="moto-bas">0</b></div>
+                    <div class="pill pill-nul"><span>Nulo</span><b id="moto-nul">0</b></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Otras habilidades (Carguero, Peque-peque, Fuera de borda) -->
+              <div class="skills-stats-secondary">
+                <div class="skill-stat-card compact">
+                  <div class="skill-stat-head">
+                    <strong>Carguero</strong>
+                    <span class="skill-op-badge"><b id="carguero-op">0</b> hab.</span>
+                  </div>
+                  <div class="level-pills">
+                    <div class="pill pill-avz"><span>Avz</span><b id="carguero-avz">0</b></div>
+                    <div class="pill pill-int"><span>Int</span><b id="carguero-int">0</b></div>
+                    <div class="pill pill-bas"><span>Bás</span><b id="carguero-bas">0</b></div>
+                    <div class="pill pill-nul"><span>Nul</span><b id="carguero-nul">0</b></div>
+                  </div>
+                </div>
+
+                <div class="skill-stat-card compact">
+                  <div class="skill-stat-head">
+                    <strong>Peque-peque</strong>
+                    <span class="skill-op-badge"><b id="peque-op">0</b> hab.</span>
+                  </div>
+                  <div class="level-pills">
+                    <div class="pill pill-avz"><span>Avz</span><b id="peque-avz">0</b></div>
+                    <div class="pill pill-int"><span>Int</span><b id="peque-int">0</b></div>
+                    <div class="pill pill-bas"><span>Bás</span><b id="peque-bas">0</b></div>
+                    <div class="pill pill-nul"><span>Nul</span><b id="peque-nul">0</b></div>
+                  </div>
+                </div>
+
+                <div class="skill-stat-card compact">
+                  <div class="skill-stat-head">
+                    <strong>Fuera de borda</strong>
+                    <span class="skill-op-badge"><b id="fuera-op">0</b> hab.</span>
+                  </div>
+                  <div class="level-pills">
+                    <div class="pill pill-avz"><span>Avz</span><b id="fuera-avz">0</b></div>
+                    <div class="pill pill-int"><span>Int</span><b id="fuera-int">0</b></div>
+                    <div class="pill pill-bas"><span>Bás</span><b id="fuera-bas">0</b></div>
+                    <div class="pill pill-nul"><span>Nul</span><b id="fuera-nul">0</b></div>
                   </div>
                 </div>
               </div>
             </div>
 
           </div>
-
-          <!-- COLUMNA DERECHA (55%): Mapa Interactivo + Estadísticas -->
-          <div class="col-right">
-
-            <!-- Parte Superior: Mapa Leaflet -->
-            <div class="panel-card">
-              <div class="map-header">
-                <h2>Puestos de Vigilancia y Control (RNTAM)</h2>
-                <small>Haz clic en un marcador para filtrar al personal asignado a ese PVC</small>
-              </div>
-              <div id="mapa-rntam"></div>
-            </div>
-
-            <!-- Parte Inferior: 3 Tarjetas de Estadísticas Dinámicas -->
-            <div class="stats-grid">
-              <div class="card">
-                <h3>Total Personal</h3>
-                <p id="stat-total" class="metric">0</p>
-              </div>
-              <div class="card">
-                <h3>Promedio de Edad</h3>
-                <p id="stat-edad" class="metric">--</p>
-              </div>
-              <div class="card">
-                <h3>Operadores Fluviales/Terrestres</h3>
-                <p id="stat-operadores" class="metric ok">0</p>
-              </div>
-            </div>
-
-          </div>
-
         </div>
       </section>
 
@@ -198,7 +273,46 @@
     </main>
   </div>
 
-  <!-- MODAL DE EDICIÓN DE PERFIL / SKILLS (SOLO ADMIN) -->
+  <!-- VENTANA EMERGENTE 1: FICHA DEL PERSONAL + MATRIZ DE HABILIDADES -->
+  <div id="modal-perfil-personal" class="modal-backdrop hidden">
+    <div class="modal-card modal-perfil-card">
+      <button id="btn-cerrar-perfil" class="modal-close modal-close-float" title="Cerrar">&times;</button>
+      <div class="detail-split">
+        <!-- Izquierda: Especificaciones del trabajador -->
+        <div class="detail-info">
+          <img id="det-foto" class="detail-avatar" src="" alt="Foto del personal">
+          <h3 id="det-nombre">-</h3>
+          <p id="det-cargo" class="detail-sub">-</p>
+
+          <ul class="detail-specs">
+            <li><strong>DNI:</strong> <span id="det-dni">-</span></li>
+            <li><strong>Edad:</strong> <span id="det-edad">-</span></li>
+            <li><strong>Modalidad:</strong> <span id="det-modalidad">-</span></li>
+            <li><strong>Ubicación:</strong> <span id="det-pvc" class="badge-pvc">-</span></li>
+          </ul>
+
+          <div class="detail-actions">
+            <button id="btn-abrir-modal" class="btn-primary btn-sm hidden">
+              Editar Perfil / Skills
+            </button>
+            <button id="btn-eliminar-personal" class="btn-delete hidden">
+              Quitar
+            </button>
+          </div>
+        </div>
+
+        <!-- Derecha: Gráfico de Radar (Dota 2 Style) -->
+        <div class="detail-radar">
+          <h4>Matriz de Habilidades</h4>
+          <div class="radar-wrapper">
+            <canvas id="radar-skills"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 2: AGREGAR O EDITAR PERFIL / SKILLS (SOLO ADMIN) -->
   <div id="modal-editar-personal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
@@ -209,28 +323,72 @@
       <form id="form-editar-personal" class="form">
         <input type="hidden" id="edit-id">
 
-        <label class="field-label">PVC Asignado</label>
-        <select id="edit-pvc" required>
-          <option value="Sede Central">Sede Central</option>
-          <option value="Huisene">Huisene</option>
-          <option value="Briolo">Briolo</option>
-          <option value="Sandoval">Sandoval</option>
-          <option value="Jorge Chávez">Jorge Chávez</option>
-          <option value="La Torre">La Torre</option>
-          <option value="Malinowski">Malinowski</option>
-          <option value="Yarinal">Yarinal</option>
-          <option value="Azul">Azul</option>
-          <option value="Otorongo">Otorongo</option>
-        </select>
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Nombres</label>
+            <input type="text" id="edit-nombres" placeholder="Ej. RIDER" required>
+          </div>
+          <div>
+            <label class="field-label">Apellidos</label>
+            <input type="text" id="edit-apellidos" placeholder="Ej. ANGULO SILVANO" required>
+          </div>
+        </div>
 
-        <label class="field-label">Fecha de Nacimiento</label>
-        <input type="date" id="edit-nacimiento">
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">DNI</label>
+            <input type="text" id="edit-dni" placeholder="8 dígitos" required>
+          </div>
+          <div>
+            <label class="field-label">Fecha de Nacimiento</label>
+            <input type="date" id="edit-nacimiento">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Cargo</label>
+            <input type="text" id="edit-cargo" placeholder="GUARDAPARQUE, ESPECIALISTA..." required>
+          </div>
+          <div>
+            <label class="field-label">Modalidad</label>
+            <input type="text" id="edit-modalidad" list="lista-modalidades" placeholder="LEY N° 31991, CAS..." required>
+            <datalist id="lista-modalidades">
+              <option value="LEY N° 31991">
+              <option value="ORDEN DE SERVICIO">
+              <option value="CAS">
+            </datalist>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">PVC / Sede Asignada</label>
+            <select id="edit-pvc" required>
+              <option value="Sede Central">Sede Administrativa RNTAM</option>
+              <option value="Base Temporal Fátima">Base Temporal Fátima</option>
+              <option value="Huisene">PVC Huisene</option>
+              <option value="Briolo">PVC Briolo</option>
+              <option value="Sandoval">PVC Sandoval</option>
+              <option value="Jorge Chávez">PVC Jorge Chávez</option>
+              <option value="La Torre">PVC La Torre</option>
+              <option value="Malinowski">PVC Malinowski</option>
+              <option value="Yarinal">PVC Yarinal</option>
+              <option value="Azul">PVC Azul</option>
+              <option value="Otorongo">PVC Otorongo</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Enlace de Foto (opcional)</label>
+            <input type="url" id="edit-foto" placeholder="https://...">
+          </div>
+        </div>
 
         <div class="skills-inputs">
           <div class="skill-row">
             <label>Moto</label>
             <select id="edit-moto">
-              <option value="0">0 - Sin conocimiento</option>
+              <option value="0">0 - Nulo</option>
               <option value="1">1 - Básico</option>
               <option value="2">2 - Intermedio</option>
               <option value="3">3 - Avanzado</option>
@@ -239,7 +397,7 @@
           <div class="skill-row">
             <label>Carro</label>
             <select id="edit-carro">
-              <option value="0">0 - Sin conocimiento</option>
+              <option value="0">0 - Nulo</option>
               <option value="1">1 - Básico</option>
               <option value="2">2 - Intermedio</option>
               <option value="3">3 - Avanzado</option>
@@ -248,7 +406,7 @@
           <div class="skill-row">
             <label>Carguero</label>
             <select id="edit-carguero">
-              <option value="0">0 - Sin conocimiento</option>
+              <option value="0">0 - Nulo</option>
               <option value="1">1 - Básico</option>
               <option value="2">2 - Intermedio</option>
               <option value="3">3 - Avanzado</option>
@@ -257,7 +415,7 @@
           <div class="skill-row">
             <label>Peque-peque</label>
             <select id="edit-peque">
-              <option value="0">0 - Sin conocimiento</option>
+              <option value="0">0 - Nulo</option>
               <option value="1">1 - Básico</option>
               <option value="2">2 - Intermedio</option>
               <option value="3">3 - Avanzado</option>
@@ -266,7 +424,7 @@
           <div class="skill-row">
             <label>Fuera de borda</label>
             <select id="edit-fuera">
-              <option value="0">0 - Sin conocimiento</option>
+              <option value="0">0 - Nulo</option>
               <option value="1">1 - Básico</option>
               <option value="2">2 - Intermedio</option>
               <option value="3">3 - Avanzado</option>
