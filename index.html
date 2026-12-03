@@ -346,15 +346,17 @@
     </main>
   </div>
 
-  <!-- VENTANA EMERGENTE: AGREGAR DOCUMENTO (SOLO ADMIN) -->
+<!-- VENTANA EMERGENTE: AGREGAR / EDITAR DOCUMENTO (SOLO ADMIN) -->
   <div id="modal-nuevo-doc" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Agregar Documento</h3>
+        <h3 id="modal-doc-titulo">Agregar Documento</h3>
         <button id="btn-cerrar-doc" class="modal-close">&times;</button>
       </div>
 
       <form id="form-doc" class="form">
+        <input type="hidden" id="doc-id">
+
         <div>
           <label class="field-label">1. Tipo de documento</label>
           <input type="text" id="doc-tipo" list="datalist-tipos-doc" placeholder="Elige o escribe uno nuevo (ej. Informe, Reporte, Acta...)" required>
@@ -384,7 +386,7 @@
 
         <div class="modal-actions">
           <button type="button" id="btn-cancelar-doc" class="btn-secondary">Cancelar</button>
-          <button type="submit" class="btn-primary">Guardar documento</button>
+          <button type="submit" id="btn-submit-doc" class="btn-primary">Guardar documento</button>
         </div>
       </form>
     </div>

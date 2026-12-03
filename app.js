@@ -192,7 +192,7 @@ botones.forEach(boton => {
 });
 
 // =========================================================================
-// 4. MÓDULO DOCUMENTOS (FILTROS DINÁMICOS Y MODAL + AGREGAR DOCUMENTO)
+// 4. MÓDULO DOCUMENTOS (FILTROS DINÁMICOS, AGREGAR, EDITAR Y ELIMINAR)
 // =========================================================================
 function normalizarTipoDoc(texto) {
   const limpio = String(texto || "").trim();
@@ -350,6 +350,10 @@ function renderizarDocs() {
       ? `<a href="${doc.enlace}" target="_blank" class="doc-link">Abrir documento</a>`
       : "";
 
+    const botonEditar = esAdmin
+      ? `<button class="btn-edit" data-id="${doc.id}">Editar</button>`
+      : "";
+
     const botonEliminar = esAdmin
       ? `<button class="btn-delete" data-id="${doc.id}" data-titulo="${escaparAtributo(doc.titulo)}">Eliminar</button>`
       : "";
@@ -364,6 +368,7 @@ function renderizarDocs() {
       </div>
       <div class="doc-actions">
         ${botonEnlace}
+        ${botonEditar}
         ${botonEliminar}
       </div>
     `;
@@ -382,9 +387,13 @@ document.getElementById("filtro-doc-tiempo").addEventListener("click", (e) => {
   renderizarDocs();
 });
 
+// Abrir modal para AGREGAR nuevo documento
 btnNuevoDoc.addEventListener("click", () => {
   if (!esAdmin) return;
   document.getElementById("form-doc").reset();
+  document.getElementById("doc-id").value = "";
+  document.getElementById("modal-doc-titulo").textContent = "Agregar Documento";
+  document.getElementById("btn-submit-doc").textContent = "Guardar documento";
   const hoyISO = formatearISO(new Date());
   document.getElementById("doc-fecha-pub").value = hoyISO;
   document.getElementById("doc-fecha-elab").value = hoyISO;
@@ -398,11 +407,13 @@ modalNuevoDoc.addEventListener("click", (e) => {
   if (e.target === modalNuevoDoc) cerrarModalNuevoDoc();
 });
 
+// Guardar (Insertar nuevo o Actualizar existente sin duplicar)
 document.getElementById("form-doc").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!esAdmin) return;
 
-  const nuevoDoc = {
+  const idTexto = document.getElementById("doc-id").value;
+  const datosDoc = {
     tipo_documento: normalizarTipoDoc(document.getElementById("doc-tipo").value),
     titulo: document.getElementById("doc-titulo").value.trim(),
     fecha_publicacion: document.getElementById("doc-fecha-pub").value,
@@ -410,7 +421,16 @@ document.getElementById("form-doc").addEventListener("submit", async (e) => {
     enlace: document.getElementById("doc-enlace").value.trim() || null
   };
 
-  const { error } = await db.from("documentos").insert([nuevoDoc]);
+  let error = null;
+
+  if (idTexto === "") {
+    const res = await db.from("documentos").insert([datosDoc]);
+    error = res.error;
+  } else {
+    const res = await db.from("documentos").update(datosDoc).eq("id", Number(idTexto));
+    error = res.error;
+  }
+
   if (error) {
     alert("Error al guardar el documento: " + error.message);
   } else {
@@ -419,19 +439,40 @@ document.getElementById("form-doc").addEventListener("submit", async (e) => {
   }
 });
 
+// Acciones de Editar y Eliminar en cada tarjeta
 listaDocs.addEventListener("click", async (e) => {
-  if (!e.target.classList.contains("btn-delete") || !esAdmin) return;
+  if (!esAdmin) return;
 
-  const id = e.target.dataset.id;
-  const titulo = e.target.dataset.titulo;
+  if (e.target.classList.contains("btn-edit")) {
+    const id = Number(e.target.dataset.id);
+    const doc = documentosCache.find(d => d.id === id);
+    if (!doc) return;
 
-  if (!confirm(`¿Seguro que deseas eliminar "${titulo}"?`)) return;
+    document.getElementById("doc-id").value = doc.id;
+    document.getElementById("modal-doc-titulo").textContent = "Editar Documento";
+    document.getElementById("btn-submit-doc").textContent = "Actualizar documento";
+    document.getElementById("doc-tipo").value = normalizarTipoDoc(doc.tipo_documento);
+    document.getElementById("doc-titulo").value = doc.titulo || "";
+    document.getElementById("doc-fecha-pub").value = obtenerFechaPublicacionDoc(doc);
+    document.getElementById("doc-fecha-elab").value = doc.fecha_elaboracion || "";
+    document.getElementById("doc-enlace").value = doc.enlace || "";
 
-  const { error } = await db.from("documentos").delete().eq("id", id);
-  if (error) {
-    alert("No se pudo eliminar: " + error.message);
-  } else {
-    await cargarDocumentos();
+    modalNuevoDoc.classList.remove("hidden");
+    return;
+  }
+
+  if (e.target.classList.contains("btn-delete")) {
+    const id = e.target.dataset.id;
+    const titulo = e.target.dataset.titulo;
+
+    if (!confirm(`¿Seguro que deseas eliminar "${titulo}"?`)) return;
+
+    const { error } = await db.from("documentos").delete().eq("id", id);
+    if (error) {
+      alert("No se pudo eliminar: " + error.message);
+    } else {
+      await cargarDocumentos();
+    }
   }
 });
 
