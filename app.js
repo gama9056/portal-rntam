@@ -10,13 +10,16 @@ const loginForm = document.getElementById("login-form");
 const loginError = document.getElementById("login-error");
 const userEmailSpan = document.getElementById("user-email");
 const userRoleSpan = document.getElementById("user-role");
-const navRegistrar = document.getElementById("nav-registrar");
 const mainContainer = document.getElementById("main-container");
 
 // Elementos de Documentos
 const listaDocs = document.getElementById("lista-docs");
 const buscador = document.getElementById("buscador");
 const metricDocs = document.getElementById("metric-docs");
+const btnNuevoDoc = document.getElementById("btn-nuevo-doc");
+const modalNuevoDoc = document.getElementById("modal-nuevo-doc");
+const filtroDocTipoSelect = document.getElementById("filtro-doc-tipo");
+const docsContador = document.getElementById("docs-contador");
 
 // Elementos de Personal
 const btnNuevoPersonal = document.getElementById("btn-nuevo-personal");
@@ -43,11 +46,15 @@ let radarChart = null;
 let mapaRntam = null;
 let marcadoresMapa = [];
 
+// Estado de filtros de Documentos
+let docFiltroTiempo = "todos"; // "todos" | "semana" | "mes_actual" | "mes_anterior"
+const TIPOS_DOC_BASE = ["Informe", "Reporte", "Acta", "Oficio", "Memorándum"];
+
 // Estado del Calendario
 const fechaActual = new Date();
 let calAnio = fechaActual.getFullYear();
-let calMes = fechaActual.getMonth(); // 0 - 11
-let calModoZoom = "mes"; // "mes" | "anio"
+let calMes = fechaActual.getMonth();
+let calModoZoom = "mes";
 let agendaCategoriaFiltro = "todos";
 let eventoDetalleActivo = null;
 
@@ -103,7 +110,7 @@ async function mostrarPortal(user) {
   esAdmin = perfil?.rol === "admin";
 
   if (esAdmin) {
-    navRegistrar.classList.remove("hidden");
+    btnNuevoDoc.classList.remove("hidden");
     btnNuevoPersonal.classList.remove("hidden");
     btnAbrirModal.classList.remove("hidden");
     btnEliminarPersonal.classList.remove("hidden");
@@ -111,7 +118,7 @@ async function mostrarPortal(user) {
     btnEliminarEvento.classList.remove("hidden");
     userRoleSpan.textContent = "Administrador";
   } else {
-    navRegistrar.classList.add("hidden");
+    btnNuevoDoc.classList.add("hidden");
     btnNuevoPersonal.classList.add("hidden");
     btnAbrirModal.classList.add("hidden");
     btnEliminarPersonal.classList.add("hidden");
@@ -185,8 +192,88 @@ botones.forEach(boton => {
 });
 
 // =========================================================================
-// 4. MÓDULO DOCUMENTOS
+// 4. MÓDULO DOCUMENTOS (FILTROS DINÁMICOS Y MODAL + AGREGAR DOCUMENTO)
 // =========================================================================
+function normalizarTipoDoc(texto) {
+  const limpio = String(texto || "").trim();
+  if (!limpio) return "General";
+  return limpio.charAt(0).toUpperCase() + limpio.slice(1);
+}
+
+function formatearFechaPeru(fechaStr) {
+  const dt = parsearFechaLocal(fechaStr);
+  if (!dt) return "Sin fecha";
+  const d = String(dt.getDate()).padStart(2, "0");
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  return `${d}/${m}/${dt.getFullYear()}`;
+}
+
+function obtenerFechaPublicacionDoc(doc) {
+  if (doc.fecha_publicacion && /^\d{4}-\d{2}-\d{2}$/.test(doc.fecha_publicacion)) {
+    return doc.fecha_publicacion;
+  }
+  if (doc.creado_en) {
+    return String(doc.creado_en).slice(0, 10);
+  }
+  return "";
+}
+
+function actualizarTiposDocumento() {
+  const mapaTipos = new Map();
+  TIPOS_DOC_BASE.forEach(t => mapaTipos.set(t.toLowerCase(), t));
+
+  documentosCache.forEach(doc => {
+    const tipo = normalizarTipoDoc(doc.tipo_documento);
+    if (!mapaTipos.has(tipo.toLowerCase())) {
+      mapaTipos.set(tipo.toLowerCase(), tipo);
+    }
+  });
+
+  const tiposOrdenados = Array.from(mapaTipos.values());
+
+  const datalistTipos = document.getElementById("datalist-tipos-doc");
+  datalistTipos.innerHTML = tiposOrdenados
+    .map(t => `<option value="${escaparAtributo(t)}">`)
+    .join("");
+
+  const valorPrevio = filtroDocTipoSelect.value;
+  filtroDocTipoSelect.innerHTML = `<option value="">Todos los tipos</option>` +
+    tiposOrdenados
+      .map(t => `<option value="${escaparAtributo(t)}">${t}</option>`)
+      .join("");
+
+  if (valorPrevio && mapaTipos.has(valorPrevio.toLowerCase())) {
+    filtroDocTipoSelect.value = mapaTipos.get(valorPrevio.toLowerCase());
+  }
+}
+
+function cumpleFiltroTiempoDoc(fechaISO) {
+  if (docFiltroTiempo === "todos") return true;
+  const dt = parsearFechaLocal(fechaISO);
+  if (!dt) return false;
+
+  const hoy = new Date();
+  const hoyLocal = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+
+  if (docFiltroTiempo === "semana") {
+    const offsetLunes = (hoyLocal.getDay() + 6) % 7;
+    const inicioSemana = new Date(hoyLocal.getFullYear(), hoyLocal.getMonth(), hoyLocal.getDate() - offsetLunes);
+    const finSemana = new Date(inicioSemana.getFullYear(), inicioSemana.getMonth(), inicioSemana.getDate() + 6);
+    return dt >= inicioSemana && dt <= finSemana;
+  }
+
+  if (docFiltroTiempo === "mes_actual") {
+    return dt.getFullYear() === hoyLocal.getFullYear() && dt.getMonth() === hoyLocal.getMonth();
+  }
+
+  if (docFiltroTiempo === "mes_anterior") {
+    const mesAnt = new Date(hoyLocal.getFullYear(), hoyLocal.getMonth() - 1, 1);
+    return dt.getFullYear() === mesAnt.getFullYear() && dt.getMonth() === mesAnt.getMonth();
+  }
+
+  return true;
+}
+
 async function cargarDocumentos() {
   const { data, error } = await db
     .from("documentos")
@@ -198,27 +285,43 @@ async function cargarDocumentos() {
     return;
   }
 
-  documentosCache = data;
-  metricDocs.textContent = data.length;
-  renderizarDocs(buscador.value);
+  documentosCache = (data || []).sort((a, b) =>
+    obtenerFechaPublicacionDoc(b).localeCompare(obtenerFechaPublicacionDoc(a))
+  );
+
+  metricDocs.textContent = documentosCache.length;
+  actualizarTiposDocumento();
+  renderizarDocs();
 }
 
 function escaparAtributo(texto) {
   return String(texto).replace(/"/g, "&quot;");
 }
 
-function renderizarDocs(filtro = "") {
+function renderizarDocs() {
   listaDocs.innerHTML = "";
-  const texto = filtro.toLowerCase();
+  const texto = buscador.value.toLowerCase().trim();
+  const tipoFiltro = filtroDocTipoSelect.value.toLowerCase();
 
-  const filtrados = documentosCache.filter(doc =>
-    doc.titulo.toLowerCase().includes(texto) ||
-    doc.sector.toLowerCase().includes(texto) ||
-    doc.responsable.toLowerCase().includes(texto)
-  );
+  const filtrados = documentosCache.filter(doc => {
+    const tipoDoc = normalizarTipoDoc(doc.tipo_documento);
+    const fechaPub = obtenerFechaPublicacionDoc(doc);
+
+    const coincideTipo = !tipoFiltro || tipoDoc.toLowerCase() === tipoFiltro;
+    const coincideTiempo = cumpleFiltroTiempoDoc(fechaPub);
+    const coincideTexto =
+      (doc.titulo || "").toLowerCase().includes(texto) ||
+      tipoDoc.toLowerCase().includes(texto) ||
+      (doc.sector || "").toLowerCase().includes(texto) ||
+      (doc.responsable || "").toLowerCase().includes(texto);
+
+    return coincideTipo && coincideTiempo && coincideTexto;
+  });
+
+  docsContador.textContent = `Mostrando: ${filtrados.length} ${filtrados.length === 1 ? "documento" : "documentos"}`;
 
   if (filtrados.length === 0) {
-    listaDocs.innerHTML = `<li class="doc-item"><small>No hay documentos registrados aún.</small></li>`;
+    listaDocs.innerHTML = `<li class="doc-item"><small>No hay documentos que coincidan con los filtros seleccionados.</small></li>`;
     return;
   }
 
@@ -226,8 +329,25 @@ function renderizarDocs(filtro = "") {
     const li = document.createElement("li");
     li.className = "doc-item";
 
+    const tipoDoc = normalizarTipoDoc(doc.tipo_documento);
+    const fechaPub = obtenerFechaPublicacionDoc(doc);
+    const fechaElab = doc.fecha_elaboracion || "";
+
+    const metaItems = [
+      `<span><strong>Publicado:</strong> ${formatearFechaPeru(fechaPub)}</span>`
+    ];
+    if (fechaElab) {
+      metaItems.push(`<span><strong>Elaborado:</strong> ${formatearFechaPeru(fechaElab)}</span>`);
+    }
+    if (doc.sector) {
+      metaItems.push(`<span><strong>Sector:</strong> ${doc.sector}</span>`);
+    }
+    if (doc.responsable) {
+      metaItems.push(`<span><strong>Responsable:</strong> ${doc.responsable}</span>`);
+    }
+
     const botonEnlace = doc.enlace
-      ? `<a href="${doc.enlace}" target="_blank" class="doc-link">Abrir enlace</a>`
+      ? `<a href="${doc.enlace}" target="_blank" class="doc-link">Abrir documento</a>`
       : "";
 
     const botonEliminar = esAdmin
@@ -236,8 +356,11 @@ function renderizarDocs(filtro = "") {
 
     li.innerHTML = `
       <div>
-        <strong>${doc.titulo}</strong><br>
-        <small>Sector: ${doc.sector} | Responsable: ${doc.responsable}</small>
+        <div class="doc-title-row">
+          <span class="doc-type-badge">${tipoDoc}</span>
+          <strong>${doc.titulo}</strong>
+        </div>
+        <div class="doc-meta">${metaItems.join("")}</div>
       </div>
       <div class="doc-actions">
         ${botonEnlace}
@@ -248,7 +371,53 @@ function renderizarDocs(filtro = "") {
   });
 }
 
-buscador.addEventListener("input", e => renderizarDocs(e.target.value));
+buscador.addEventListener("input", renderizarDocs);
+filtroDocTipoSelect.addEventListener("change", renderizarDocs);
+
+document.getElementById("filtro-doc-tiempo").addEventListener("click", (e) => {
+  if (!e.target.classList.contains("chip-filter")) return;
+  document.querySelectorAll("#filtro-doc-tiempo .chip-filter").forEach(b => b.classList.remove("active"));
+  e.target.classList.add("active");
+  docFiltroTiempo = e.target.dataset.tiempo;
+  renderizarDocs();
+});
+
+btnNuevoDoc.addEventListener("click", () => {
+  if (!esAdmin) return;
+  document.getElementById("form-doc").reset();
+  const hoyISO = formatearISO(new Date());
+  document.getElementById("doc-fecha-pub").value = hoyISO;
+  document.getElementById("doc-fecha-elab").value = hoyISO;
+  modalNuevoDoc.classList.remove("hidden");
+});
+
+const cerrarModalNuevoDoc = () => modalNuevoDoc.classList.add("hidden");
+document.getElementById("btn-cerrar-doc").addEventListener("click", cerrarModalNuevoDoc);
+document.getElementById("btn-cancelar-doc").addEventListener("click", cerrarModalNuevoDoc);
+modalNuevoDoc.addEventListener("click", (e) => {
+  if (e.target === modalNuevoDoc) cerrarModalNuevoDoc();
+});
+
+document.getElementById("form-doc").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+
+  const nuevoDoc = {
+    tipo_documento: normalizarTipoDoc(document.getElementById("doc-tipo").value),
+    titulo: document.getElementById("doc-titulo").value.trim(),
+    fecha_publicacion: document.getElementById("doc-fecha-pub").value,
+    fecha_elaboracion: document.getElementById("doc-fecha-elab").value,
+    enlace: document.getElementById("doc-enlace").value.trim() || null
+  };
+
+  const { error } = await db.from("documentos").insert([nuevoDoc]);
+  if (error) {
+    alert("Error al guardar el documento: " + error.message);
+  } else {
+    cerrarModalNuevoDoc();
+    await cargarDocumentos();
+  }
+});
 
 listaDocs.addEventListener("click", async (e) => {
   if (!e.target.classList.contains("btn-delete") || !esAdmin) return;
@@ -263,27 +432,6 @@ listaDocs.addEventListener("click", async (e) => {
     alert("No se pudo eliminar: " + error.message);
   } else {
     await cargarDocumentos();
-  }
-});
-
-document.getElementById("form-doc").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!esAdmin) return;
-
-  const nuevoDoc = {
-    titulo: document.getElementById("titulo").value,
-    sector: document.getElementById("sector").value,
-    responsable: document.getElementById("responsable").value,
-    enlace: document.getElementById("enlace").value || null
-  };
-
-  const { error } = await db.from("documentos").insert([nuevoDoc]);
-  if (error) {
-    alert("Error al guardar: " + error.message);
-  } else {
-    e.target.reset();
-    await cargarDocumentos();
-    alert("¡Documento guardado en el portal!");
   }
 });
 
@@ -729,8 +877,6 @@ btnEliminarPersonal.addEventListener("click", async () => {
 // =========================================================================
 // 6. MÓDULO CALENDARIO DEL PERSONAL Y GESTIÓN OPERATIVA
 // =========================================================================
-
-// Utilidades de fechas exactas sin desfase horario
 function parsearFechaLocal(fechaStr) {
   if (!fechaStr || !/^\d{4}-\d{2}-\d{2}$/.test(fechaStr)) return null;
   const [y, m, d] = fechaStr.split("-").map(Number);
@@ -797,32 +943,21 @@ async function cargarCalendario() {
   renderizarAgendaYCalendario();
 }
 
-// Combina eventos guardados en Supabase + cumpleaños automáticos del roster de Personal
 function obtenerEventosProyectadosParaAnio(anio) {
   const lista = [];
 
-  // 1. Eventos registrados en calendario_eventos
   eventosCache.forEach(ev => {
     const dt = parsearFechaLocal(ev.fecha);
     if (!dt) return;
 
     if (ev.es_anual || ev.categoria === "cumpleanos") {
       const fechaAnio = formatearISO(new Date(anio, dt.getMonth(), dt.getDate()));
-      lista.push({
-        ...ev,
-        fechaEfectiva: fechaAnio,
-        origen: "bd"
-      });
+      lista.push({ ...ev, fechaEfectiva: fechaAnio, origen: "bd" });
     } else if (dt.getFullYear() === anio) {
-      lista.push({
-        ...ev,
-        fechaEfectiva: ev.fecha,
-        origen: "bd"
-      });
+      lista.push({ ...ev, fechaEfectiva: ev.fecha, origen: "bd" });
     }
   });
 
-  // 2. Cumpleaños automáticos desde la tabla personal (si tienen fecha_nacimiento)
   personalCache.forEach(p => {
     const dtNac = parsearFechaLocal(p.fecha_nacimiento);
     if (!dtNac) return;
@@ -854,15 +989,11 @@ function obtenerProximosEventosOrdenados() {
     ...obtenerEventosProyectadosParaAnio(anioActual + 1)
   ];
 
-  // Evitar duplicar eventos anuales entre año actual y siguiente: conservar solo la próxima ocurrencia >= hoy
   const vistos = new Set();
   const futuros = [];
 
   candidatos
-    .map(ev => ({
-      ...ev,
-      diffDias: calcularDiferenciaDias(ev.fechaEfectiva)
-    }))
+    .map(ev => ({ ...ev, diffDias: calcularDiferenciaDias(ev.fechaEfectiva) }))
     .filter(ev => ev.diffDias >= 0)
     .sort((a, b) => a.diffDias - b.diffDias)
     .forEach(ev => {
@@ -931,7 +1062,6 @@ function renderizarVistaMensual() {
 
   const hoyISO = formatearISO(new Date());
   const primerDiaMes = new Date(calAnio, calMes, 1);
-  // Convertir domingo (0) a índice 6 para semana iniciada en Lunes
   const offsetInicio = (primerDiaMes.getDay() + 6) % 7;
   const diasEnMes = new Date(calAnio, calMes + 1, 0).getDate();
   const totalCeldas = Math.ceil((offsetInicio + diasEnMes) / 7) * 7;
@@ -1023,7 +1153,6 @@ function renderizarVistaAnual() {
       <div class="mini-days-grid">${celdasHTML}</div>
     `;
 
-    // Drill-down: clic en un mes hace Zoom In directamente a ese mes
     card.addEventListener("click", () => {
       calMes = m;
       cambiarZoomCalendario("mes");
@@ -1061,7 +1190,6 @@ function renderizarAgendaYCalendario() {
   }
 }
 
-// Controles de navegación y Zoom Semántico
 document.getElementById("btn-cal-prev").addEventListener("click", () => {
   if (calModoZoom === "anio") {
     calAnio--;
@@ -1099,7 +1227,6 @@ document.getElementById("btn-cal-zoom").addEventListener("click", () => {
   cambiarZoomCalendario(calModoZoom === "mes" ? "anio" : "mes");
 });
 
-// Zoom Semántico con Ctrl + Rueda del ratón o gesto de pellizco en trackpad
 const calSurface = document.getElementById("cal-zoom-surface");
 calSurface.addEventListener("wheel", (e) => {
   if (!e.ctrlKey) return;
@@ -1111,7 +1238,6 @@ calSurface.addEventListener("wheel", (e) => {
   }
 }, { passive: false });
 
-// Zoom Semántico con gesto táctil de pellizco (móvil/tablet)
 let distanciaPellizcoInicial = null;
 calSurface.addEventListener("touchstart", (e) => {
   if (e.touches.length === 2) {
@@ -1138,7 +1264,6 @@ calSurface.addEventListener("touchmove", (e) => {
   }
 }, { passive: true });
 
-// Filtros rápidos de la Agenda Cronológica
 document.getElementById("agenda-filtros").addEventListener("click", (e) => {
   if (!e.target.classList.contains("chip-filter")) return;
   document.querySelectorAll("#agenda-filtros .chip-filter").forEach(b => b.classList.remove("active"));
@@ -1262,6 +1387,9 @@ btnNuevoEvento.addEventListener("click", () => {
 const cerrarModalNuevoEvento = () => modalNuevoEvento.classList.add("hidden");
 document.getElementById("btn-cerrar-evento").addEventListener("click", cerrarModalNuevoEvento);
 document.getElementById("btn-cancelar-evento").addEventListener("click", cerrarModalNuevoEvento);
+modalNuevoEvento.addEventListener("click", (e) => {
+  if (e.target === modalNuevoEvento) cerrarModalNuevoEvento();
+});
 
 document.getElementById("form-nuevo-evento").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1344,7 +1472,6 @@ document.getElementById("form-nuevo-evento").addEventListener("submit", async (e
   await cargarCalendario();
 });
 
-// Modal de Detalle y Eliminación de Evento
 function abrirDetalleEvento(ev) {
   eventoDetalleActivo = ev;
   const badge = document.getElementById("det-ev-badge");
@@ -1377,7 +1504,6 @@ function abrirDetalleEvento(ev) {
 
   document.getElementById("det-ev-lista").innerHTML = items.join("");
 
-  // Solo permitir borrar eventos creados en calendario_eventos (no los cumpleaños sincronizados desde Personal)
   if (esAdmin && ev.origen === "bd") {
     btnEliminarEvento.classList.remove("hidden");
   } else {
@@ -1390,6 +1516,9 @@ function abrirDetalleEvento(ev) {
 const cerrarModalDetalleEvento = () => modalDetalleEvento.classList.add("hidden");
 document.getElementById("btn-cerrar-det-evento").addEventListener("click", cerrarModalDetalleEvento);
 document.getElementById("btn-ok-det-evento").addEventListener("click", cerrarModalDetalleEvento);
+modalDetalleEvento.addEventListener("click", (e) => {
+  if (e.target === modalDetalleEvento) cerrarModalDetalleEvento();
+});
 
 btnEliminarEvento.addEventListener("click", async () => {
   if (!esAdmin || !eventoDetalleActivo || eventoDetalleActivo.origen !== "bd") return;
@@ -1411,6 +1540,7 @@ btnEliminarEvento.addEventListener("click", async () => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    cerrarModalNuevoDoc();
     cerrarVentanaPerfil();
     cerrarModalEditar();
     cerrarModalNuevoEvento();

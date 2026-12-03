@@ -45,7 +45,6 @@
         <button class="nav-btn" data-tab="personal">Personal</button>
         <button class="nav-btn" data-tab="calendario">Calendario</button>
         <button class="nav-btn" data-tab="mapas">Mapas y Visores</button>
-        <button id="nav-registrar" class="nav-btn hidden" data-tab="registrar">Subir / Registrar</button>
         <button id="btn-logout" class="nav-btn logout-btn">Salir</button>
       </nav>
     </header>
@@ -74,10 +73,33 @@
         </div>
       </section>
 
-      <!-- Pestaña 2: Documentos -->
+      <!-- Pestaña 2: Documentos (Con filtros interactivos y botón + Agregar documento) -->
       <section id="documentos" class="tab-content">
-        <h2>Documentos y Reportes</h2>
-        <input type="text" id="buscador" class="search" placeholder="Buscar por título, sector o responsable...">
+        <div class="panel-card docs-header-card">
+          <div class="docs-header">
+            <div>
+              <h2>Documentos y Reportes</h2>
+              <small id="docs-contador" class="filter-label">Mostrando: 0 documentos</small>
+            </div>
+            <button id="btn-nuevo-doc" class="btn-primary btn-sm hidden">+ Agregar documento</button>
+          </div>
+
+          <div class="docs-filters-row">
+            <div class="docs-time-chips" id="filtro-doc-tiempo">
+              <button class="chip-filter active" data-tiempo="todos">Todos</button>
+              <button class="chip-filter" data-tiempo="semana">Esta semana</button>
+              <button class="chip-filter" data-tiempo="mes_actual">Este mes</button>
+              <button class="chip-filter" data-tiempo="mes_anterior">Mes anterior</button>
+            </div>
+
+            <select id="filtro-doc-tipo" class="filter-select docs-type-select" title="Filtrar por tipo de documento">
+              <option value="">Todos los tipos</option>
+            </select>
+          </div>
+
+          <input type="text" id="buscador" class="search-compact" style="margin-bottom: 0;" placeholder="Buscar por título o tipo de documento...">
+        </div>
+
         <ul id="lista-docs" class="doc-list"></ul>
       </section>
 
@@ -260,7 +282,6 @@
               <button id="btn-nuevo-evento" class="btn-primary btn-sm hidden">+ Registrar</button>
             </div>
 
-            <!-- Filtros rápidos por categoría -->
             <div class="agenda-filters" id="agenda-filtros">
               <button class="chip-filter active" data-cat="todos">Todos</button>
               <button class="chip-filter" data-cat="os">OS</button>
@@ -294,7 +315,6 @@
               </button>
             </div>
 
-            <!-- Vista 1: Cuadrícula Mensual (Zoom In) -->
             <div id="cal-vista-mes" class="cal-view-container">
               <div class="cal-weekdays">
                 <span>Lun</span>
@@ -308,7 +328,6 @@
               <div id="cal-grid-mes" class="cal-month-grid"></div>
             </div>
 
-            <!-- Vista 2: Cuadrícula Anual 12 Meses (Zoom Out) -->
             <div id="cal-vista-anio" class="cal-view-container hidden">
               <p class="zoom-hint">Vista panorámica anual — Haz clic en cualquier mes o usa Ctrl + Rueda arriba para acercar</p>
               <div id="cal-grid-anio" class="cal-year-grid"></div>
@@ -324,20 +343,51 @@
         <p class="subtitle">Aquí incrustaremos los mapas interactivos, rutas y capas geográficas.</p>
         <div class="placeholder-box">Espacio reservado para visor cartográfico</div>
       </section>
-
-      <!-- Pestaña 6: Registrar Documentos (Solo Admin) -->
-      <section id="registrar" class="tab-content">
-        <h2>Registrar Documento</h2>
-        <p class="subtitle">Los registros se guardan automáticamente en la nube para todo el equipo.</p>
-        <form id="form-doc" class="form">
-          <input type="text" id="titulo" placeholder="Título del documento" required>
-          <input type="text" id="sector" placeholder="Sector / PVC (ej. PVC Otorongo)" required>
-          <input type="text" id="responsable" placeholder="Responsable" required>
-          <input type="url" id="enlace" placeholder="Pega aquí el enlace compartido de Google Drive (opcional)">
-          <button type="submit" class="btn-primary">Guardar en el portal</button>
-        </form>
-      </section>
     </main>
+  </div>
+
+  <!-- VENTANA EMERGENTE: AGREGAR DOCUMENTO (SOLO ADMIN) -->
+  <div id="modal-nuevo-doc" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Agregar Documento</h3>
+        <button id="btn-cerrar-doc" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-doc" class="form">
+        <div>
+          <label class="field-label">1. Tipo de documento</label>
+          <input type="text" id="doc-tipo" list="datalist-tipos-doc" placeholder="Elige o escribe uno nuevo (ej. Informe, Reporte, Acta...)" required>
+          <datalist id="datalist-tipos-doc"></datalist>
+        </div>
+
+        <div>
+          <label class="field-label">2. Título del documento</label>
+          <input type="text" id="doc-titulo" placeholder="Ej. Informe técnico de patrullaje sector Yarinal" required>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">3. Fecha de publicación</label>
+            <input type="date" id="doc-fecha-pub" required>
+          </div>
+          <div>
+            <label class="field-label">4. Fecha de elaboración</label>
+            <input type="date" id="doc-fecha-elab" required>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">5. Enlace del documento</label>
+          <input type="url" id="doc-enlace" placeholder="Pega aquí el enlace compartido de Google Drive (opcional)">
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancelar-doc" class="btn-secondary">Cancelar</button>
+          <button type="submit" class="btn-primary">Guardar documento</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- VENTANA EMERGENTE 1: FICHA DEL PERSONAL + MATRIZ DE HABILIDADES -->
@@ -522,7 +572,6 @@
           <option value="cumpleanos">Cumpleaños (Recurrente Anual)</option>
         </select>
 
-        <!-- Bloque para Cumpleaños / Feriado / Delegación de Funciones -->
         <div id="bloque-evento-simple" class="hidden">
           <label id="lbl-ev-titulo" class="field-label">Título / Descripción</label>
           <input type="text" id="ev-titulo" placeholder="Ej. Patrullaje conjunto sector Malinowski">
@@ -549,7 +598,6 @@
           </div>
         </div>
 
-        <!-- Bloque especial para Órdenes de Servicio (OS) -->
         <div id="bloque-evento-os">
           <div class="form-row-2">
             <div>

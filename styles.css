@@ -263,6 +263,73 @@ body {
 
 .btn-secondary:hover { background: #b7e4c7; }
 
+/* ================= CABECERA Y FILTROS DE DOCUMENTOS ================= */
+.docs-header-card {
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.docs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.docs-header h2 {
+  font-size: 1.2rem;
+  color: #1b4332;
+}
+
+.docs-filters-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.docs-time-chips {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.docs-type-select {
+  width: auto;
+  min-width: 210px;
+}
+
+.doc-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.25rem;
+}
+
+.doc-type-badge {
+  background: #d8f3dc;
+  color: #1b4332;
+  padding: 0.14rem 0.55rem;
+  border-radius: 12px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.doc-meta {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: #52606d;
+}
+
 /* ================= MÓDULO PERSONAL ================= */
 .personal-layout {
   display: grid;
@@ -669,7 +736,6 @@ body {
 .agenda-item.cat-tarea { border-left-color: #7c3aed; }
 .agenda-item.cat-feriado { border-left-color: #dc2626; }
 
-/* Alerta Ámbar cuando faltan <= 5 días para entregable de OS */
 .agenda-item.alerta-ambar {
   background: #fffbeb;
   border-color: #fcd34d;
@@ -1188,6 +1254,7 @@ body {
   margin-top: 0.65rem;
 }
 
+/* Responsive */
 @media (max-width: 1024px) {
   .personal-layout,
   .cal-layout {
@@ -1212,5 +1279,11 @@ body {
   .form-row-2,
   .filter-bar {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .docs-type-select {
+    width: 100%;
   }
 }
