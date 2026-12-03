@@ -116,6 +116,7 @@ async function mostrarPortal(user) {
     btnEliminarPersonal.classList.remove("hidden");
     btnNuevoEvento.classList.remove("hidden");
     btnEliminarEvento.classList.remove("hidden");
+    btnNuevoDron.classList.remove("hidden");
     userRoleSpan.textContent = "Administrador";
   } else {
     btnNuevoDoc.classList.add("hidden");
@@ -124,10 +125,11 @@ async function mostrarPortal(user) {
     btnEliminarPersonal.classList.add("hidden");
     btnNuevoEvento.classList.add("hidden");
     btnEliminarEvento.classList.add("hidden");
+    btnNuevoDron.classList.add("hidden");
     userRoleSpan.textContent = "Consulta";
   }
 
-  await Promise.all([cargarDocumentos(), cargarPersonal(), cargarCalendario()]);
+  await Promise.all([cargarDocumentos(), cargarPersonal(), cargarCalendario(), cargarDron360()]);
 }
 
 loginForm.addEventListener("submit", async (e) => {
@@ -150,6 +152,7 @@ loginForm.addEventListener("submit", async (e) => {
 document.getElementById("btn-logout").addEventListener("click", async () => {
   await db.auth.signOut();
   esAdmin = false;
+  limpiarVisorDron();
   loginScreen.classList.remove("hidden");
   appScreen.classList.add("hidden");
 });
@@ -169,7 +172,7 @@ botones.forEach(boton => {
     const tabId = boton.dataset.tab;
     document.getElementById(tabId).classList.add("active");
 
-    if (tabId === "personal" || tabId === "calendario") {
+    if (tabId === "personal" || tabId === "calendario" || tabId === "dron360") {
       mainContainer.classList.add("wide-mode");
     } else {
       mainContainer.classList.remove("wide-mode");
@@ -187,6 +190,10 @@ botones.forEach(boton => {
 
     if (tabId === "calendario") {
       renderizarAgendaYCalendario();
+    }
+
+    if (tabId === "dron360") {
+      cargarIframeDronPendiente();
     }
   });
 });
@@ -1586,6 +1593,382 @@ document.addEventListener("keydown", (e) => {
     cerrarModalEditar();
     cerrarModalNuevoEvento();
     cerrarModalDetalleEvento();
+    cerrarModalDron();
+  }
+});
+
+// =========================================================================
+// 7. MÓDULO DRON 360° (KUULA = VISTAS PÚBLICAS / MOMENTO360 = VUELOS INTERNOS)
+//    Las imágenes viven en Kuula / Momento360; Supabase solo guarda el enlace.
+// =========================================================================
+const btnNuevoDron = document.getElementById("btn-nuevo-dron");
+const modalDron = document.getElementById("modal-dron360");
+const formDron = document.getElementById("form-dron360");
+const filtroDronSector = document.getElementById("filtro-dron-sector");
+const buscadorDron = document.getElementById("buscador-dron");
+const btnEditarDron = document.getElementById("btn-editar-dron");
+const btnEliminarDron = document.getElementById("btn-eliminar-dron");
+const btnDronExterno = document.getElementById("btn-dron-abrir-externo");
+const dronIframe = document.getElementById("dron-iframe");
+const dronEmbedInput = document.getElementById("dron-embed");
+const dronEmbedAyuda = document.getElementById("dron-embed-ayuda");
+
+let dronCache = [];
+let dronActivo = null;
+let dronFiltroPrivacidad = "todos";
+let dronUrlPendiente = null; // URL a cargar cuando la pestaña sea visible
+
+function escaparHTML(texto) {
+  return String(texto ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Si se pega un código <iframe ... src="...">, se extrae solo la URL.
+function extraerUrlEmbed(entrada) {
+  const texto = String(entrada || "").trim();
+  const matchSrc = texto.match(/src\s*=\s*["']([^"']+)["']/i);
+  const url = matchSrc ? matchSrc[1] : texto;
+  return url.trim().replace(/&amp;/g, "&");
+}
+
+// Valida el enlace (solo https) y detecta la plataforma.
+// Convierte enlaces de publicación de Kuula (/post/ID) a su forma incrustable (/share/ID).
+function analizarEnlace360(entrada) {
+  const crudo = extraerUrlEmbed(entrada);
+  if (!crudo) return null;
+
+  let url;
+  try {
+    url = new URL(crudo);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+
+  const host = url.hostname.replace(/^www\./, "").toLowerCase();
+  let plataforma = "Otro";
+
+  if (host === "kuula.co" || host.endsWith(".kuula.co")) {
+    plataforma = "Kuula";
+    const matchPost = url.pathname.match(/^\/post\/([^/]+)/);
+    if (matchPost) {
+      url.pathname = `/share/${matchPost[1]}`;
+      if (!url.search) url.search = "?logo=1&info=1&fs=1&vr=0&thumbs=1";
+    }
+  } else if (host === "momento360.com" || host.endsWith(".momento360.com")) {
+    plataforma = "Momento360";
+  }
+
+  return { url: url.toString(), plataforma };
+}
+
+function claseBadgePlataforma(plataforma) {
+  if (plataforma === "Kuula") return "badge-kuula";
+  if (plataforma === "Momento360") return "badge-momento";
+  return "badge-otro";
+}
+
+function claseBadgePrivacidad(privacidad) {
+  return privacidad === "Interna" ? "badge-interna" : "badge-publica";
+}
+
+// Autodetección de plataforma y privacidad al pegar el enlace
+dronEmbedInput.addEventListener("input", () => {
+  const analisis = analizarEnlace360(dronEmbedInput.value);
+  dronEmbedAyuda.classList.remove("ok", "error");
+
+  if (!dronEmbedInput.value.trim()) {
+    dronEmbedAyuda.textContent = "Se detecta la plataforma automáticamente.";
+    return;
+  }
+  if (!analisis) {
+    dronEmbedAyuda.textContent = "Enlace no válido: debe empezar con https://";
+    dronEmbedAyuda.classList.add("error");
+    return;
+  }
+
+  dronEmbedAyuda.textContent = `Detectado: ${analisis.plataforma === "Otro" ? "otro visor" : analisis.plataforma}`;
+  dronEmbedAyuda.classList.add("ok");
+
+  document.getElementById("dron-plataforma").value = analisis.plataforma;
+  if (analisis.plataforma === "Kuula") {
+    document.getElementById("dron-privacidad").value = "Pública";
+  } else if (analisis.plataforma === "Momento360") {
+    document.getElementById("dron-privacidad").value = "Interna";
+  }
+});
+
+async function cargarDron360() {
+  const { data, error } = await db
+    .from("dron_360")
+    .select("*")
+    .order("fecha_vuelo", { ascending: false })
+    .order("id", { ascending: false });
+
+  if (error) {
+    console.warn("Tabla dron_360 aún no disponible o sin registros:", error.message);
+    dronCache = [];
+  } else {
+    dronCache = data || [];
+  }
+
+  renderizarListaDron();
+
+  if (dronCache.length > 0) {
+    const seleccionado = (dronActivo && dronCache.find(d => d.id === dronActivo.id)) || dronCache[0];
+    seleccionarVistaDron(seleccionado);
+  } else {
+    limpiarVisorDron();
+  }
+}
+
+function pestanaDronVisible() {
+  return document.getElementById("dron360").classList.contains("active");
+}
+
+// El iframe solo se carga cuando la pestaña Dron 360° está abierta (ahorra datos y GPU).
+function cargarIframeDronPendiente() {
+  if (!dronUrlPendiente) return;
+  dronIframe.src = dronUrlPendiente;
+  dronUrlPendiente = null;
+}
+
+function limpiarVisorDron() {
+  dronActivo = null;
+  dronUrlPendiente = null;
+  document.getElementById("dron-visor-titulo").textContent = "Selecciona una vista 360°";
+  document.getElementById("dron-visor-meta").innerHTML =
+    `<span>Elige un vuelo de la lista izquierda para explorar el entorno en 360°</span>`;
+  dronIframe.src = "about:blank";
+  dronIframe.classList.add("hidden");
+  document.getElementById("dron-empty-state").classList.remove("hidden");
+  document.getElementById("dron-visor-notas").classList.add("hidden");
+  btnDronExterno.classList.add("hidden");
+  btnEditarDron.classList.add("hidden");
+  btnEliminarDron.classList.add("hidden");
+}
+
+function seleccionarVistaDron(item) {
+  const analisis = analizarEnlace360(item.embed_url);
+  dronActivo = item;
+
+  document.getElementById("dron-visor-titulo").textContent = item.titulo;
+
+  const meta = [
+    `<span class="cat-badge ${claseBadgePlataforma(item.plataforma)}">${escaparHTML(item.plataforma)}</span>`,
+    `<span class="cat-badge ${claseBadgePrivacidad(item.privacidad)}">${escaparHTML(item.privacidad)}</span>`,
+    `<span><strong>Sector:</strong> ${escaparHTML(formatearNombreUbicacion(item.sector))}</span>`,
+    `<span><strong>Vuelo:</strong> ${formatearFechaPeru(item.fecha_vuelo)}</span>`
+  ];
+  if (item.altura_m) {
+    meta.push(`<span><strong>Altura:</strong> ${escaparHTML(item.altura_m)}</span>`);
+  }
+  document.getElementById("dron-visor-meta").innerHTML = meta.join("");
+
+  if (analisis) {
+    if (dronIframe.src === analisis.url) {
+      dronUrlPendiente = null;
+    } else {
+      if (pestanaDronVisible()) {
+        dronIframe.src = analisis.url;
+        dronUrlPendiente = null;
+      } else {
+        dronUrlPendiente = analisis.url;
+      }
+    }
+    dronIframe.classList.remove("hidden");
+    document.getElementById("dron-empty-state").classList.add("hidden");
+    btnDronExterno.href = analisis.url;
+    btnDronExterno.classList.remove("hidden");
+  } else {
+    dronIframe.src = "about:blank";
+    dronIframe.classList.add("hidden");
+    document.getElementById("dron-empty-state").classList.remove("hidden");
+    btnDronExterno.classList.add("hidden");
+  }
+
+  btnEditarDron.classList.toggle("hidden", !esAdmin);
+  btnEliminarDron.classList.toggle("hidden", !esAdmin);
+
+  const notasDiv = document.getElementById("dron-visor-notas");
+  if (item.notas && item.notas.trim() !== "") {
+    notasDiv.textContent = "Notas del vuelo: " + item.notas;
+    notasDiv.classList.remove("hidden");
+  } else {
+    notasDiv.classList.add("hidden");
+  }
+
+  document.querySelectorAll(".dron-item").forEach(el => {
+    el.classList.toggle("selected", Number(el.dataset.id) === item.id);
+  });
+}
+
+function renderizarListaDron() {
+  const contenedor = document.getElementById("dron-lista");
+  const sectorFiltro = filtroDronSector.value.toLowerCase();
+  const texto = buscadorDron.value.toLowerCase().trim();
+
+  const filtrados = dronCache.filter(item => {
+    const coincideSector = !sectorFiltro || (item.sector || "").toLowerCase() === sectorFiltro;
+    const coincidePriv = dronFiltroPrivacidad === "todos" || item.privacidad === dronFiltroPrivacidad;
+    const coincideTexto =
+      (item.titulo || "").toLowerCase().includes(texto) ||
+      (item.notas || "").toLowerCase().includes(texto) ||
+      (item.plataforma || "").toLowerCase().includes(texto);
+    return coincideSector && coincidePriv && coincideTexto;
+  });
+
+  document.getElementById("dron-contador").textContent =
+    `${filtrados.length} ${filtrados.length === 1 ? "captura registrada" : "capturas registradas"}`;
+
+  if (filtrados.length === 0) {
+    contenedor.innerHTML = `<p class="empty-roster">${
+      dronCache.length === 0 ? "Aún no hay vistas 360° registradas." : "No hay vistas 360° en este filtro."
+    }</p>`;
+    return;
+  }
+
+  contenedor.innerHTML = "";
+  filtrados.forEach(item => {
+    const card = document.createElement("div");
+    card.className = "dron-item"
+      + (item.privacidad === "Interna" ? " priv-interna" : "")
+      + (dronActivo && dronActivo.id === item.id ? " selected" : "");
+    card.dataset.id = item.id;
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+
+    card.innerHTML = `
+      <div class="dron-badges">
+        <span class="cat-badge ${claseBadgePlataforma(item.plataforma)}">${escaparHTML(item.plataforma)}</span>
+        <span class="cat-badge ${claseBadgePrivacidad(item.privacidad)}">${escaparHTML(item.privacidad)}</span>
+      </div>
+      <div class="agenda-item-title">${escaparHTML(item.titulo)}</div>
+      <div class="agenda-item-sub">${escaparHTML(formatearNombreUbicacion(item.sector))} · ${formatearFechaPeru(item.fecha_vuelo)}</div>
+    `;
+
+    card.addEventListener("click", () => seleccionarVistaDron(item));
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        seleccionarVistaDron(item);
+      }
+    });
+    contenedor.appendChild(card);
+  });
+}
+
+filtroDronSector.addEventListener("change", renderizarListaDron);
+buscadorDron.addEventListener("input", renderizarListaDron);
+
+document.getElementById("filtro-dron-privacidad").addEventListener("click", (e) => {
+  if (!e.target.classList.contains("chip-filter")) return;
+  document.querySelectorAll("#filtro-dron-privacidad .chip-filter").forEach(b => b.classList.remove("active"));
+  e.target.classList.add("active");
+  dronFiltroPrivacidad = e.target.dataset.priv;
+  renderizarListaDron();
+});
+
+// Modal Agregar / Editar Dron 360°
+function cerrarModalDron() {
+  modalDron.classList.add("hidden");
+}
+document.getElementById("btn-cerrar-dron").addEventListener("click", cerrarModalDron);
+document.getElementById("btn-cancelar-dron").addEventListener("click", cerrarModalDron);
+modalDron.addEventListener("click", (e) => {
+  if (e.target === modalDron) cerrarModalDron();
+});
+
+function reiniciarAyudaEmbed() {
+  dronEmbedAyuda.classList.remove("ok", "error");
+  dronEmbedAyuda.textContent = "Se detecta la plataforma automáticamente.";
+}
+
+btnNuevoDron.addEventListener("click", () => {
+  if (!esAdmin) return;
+  formDron.reset();
+  reiniciarAyudaEmbed();
+  document.getElementById("dron-id").value = "";
+  document.getElementById("modal-dron-titulo").textContent = "Agregar Vista Dron 360°";
+  document.getElementById("btn-submit-dron").textContent = "Guardar vista 360°";
+  document.getElementById("dron-fecha").value = formatearISO(new Date());
+  document.getElementById("dron-sector").value = filtroDronSector.value || "Sede Central";
+  modalDron.classList.remove("hidden");
+  document.getElementById("dron-titulo").focus();
+});
+
+btnEditarDron.addEventListener("click", () => {
+  if (!esAdmin || !dronActivo) return;
+  reiniciarAyudaEmbed();
+  document.getElementById("dron-id").value = dronActivo.id;
+  document.getElementById("modal-dron-titulo").textContent = "Editar Vista Dron 360°";
+  document.getElementById("btn-submit-dron").textContent = "Actualizar vista 360°";
+  document.getElementById("dron-titulo").value = dronActivo.titulo || "";
+  document.getElementById("dron-sector").value = dronActivo.sector || "Sede Central";
+  document.getElementById("dron-fecha").value = dronActivo.fecha_vuelo || "";
+  dronEmbedInput.value = dronActivo.embed_url || "";
+  document.getElementById("dron-plataforma").value = dronActivo.plataforma || "Kuula";
+  document.getElementById("dron-privacidad").value = dronActivo.privacidad || "Pública";
+  document.getElementById("dron-altura").value = dronActivo.altura_m || "";
+  document.getElementById("dron-notas").value = dronActivo.notas || "";
+  modalDron.classList.remove("hidden");
+});
+
+formDron.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+
+  const analisis = analizarEnlace360(dronEmbedInput.value);
+  if (!analisis) {
+    alert("Ingresa un enlace válido (https://...) o el código <iframe> completo de Kuula o Momento360.");
+    dronEmbedInput.focus();
+    return;
+  }
+
+  const btnSubmit = document.getElementById("btn-submit-dron");
+  const idTexto = document.getElementById("dron-id").value;
+  const datos = {
+    titulo: document.getElementById("dron-titulo").value.trim(),
+    sector: document.getElementById("dron-sector").value,
+    fecha_vuelo: document.getElementById("dron-fecha").value,
+    embed_url: analisis.url,
+    plataforma: document.getElementById("dron-plataforma").value,
+    privacidad: document.getElementById("dron-privacidad").value,
+    altura_m: document.getElementById("dron-altura").value.trim(),
+    notas: document.getElementById("dron-notas").value.trim()
+  };
+
+  btnSubmit.disabled = true;
+  const consulta = idTexto === ""
+    ? db.from("dron_360").insert([datos])
+    : db.from("dron_360").update(datos).eq("id", Number(idTexto));
+  const { data, error } = await consulta.select().single();
+  btnSubmit.disabled = false;
+
+  if (error) {
+    alert("Error al guardar la vista 360°: " + error.message);
+    return;
+  }
+
+  dronActivo = data;
+  cerrarModalDron();
+  await cargarDron360();
+});
+
+btnEliminarDron.addEventListener("click", async () => {
+  if (!esAdmin || !dronActivo) return;
+  if (!confirm(`¿Seguro que deseas eliminar "${dronActivo.titulo}"?\n(La imagen seguirá en Kuula / Momento360; solo se quita del portal.)`)) return;
+
+  const { error } = await db.from("dron_360").delete().eq("id", dronActivo.id);
+  if (error) {
+    alert("No se pudo eliminar: " + error.message);
+  } else {
+    dronActivo = null;
+    await cargarDron360();
   }
 });
 

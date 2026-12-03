@@ -44,6 +44,7 @@
         <button class="nav-btn" data-tab="documentos">Documentos</button>
         <button class="nav-btn" data-tab="personal">Personal</button>
         <button class="nav-btn" data-tab="calendario">Calendario</button>
+        <button class="nav-btn" data-tab="dron360">Dron 360°</button>
         <button class="nav-btn" data-tab="mapas">Mapas y Visores</button>
         <button id="btn-logout" class="nav-btn logout-btn">Salir</button>
       </nav>
@@ -337,7 +338,91 @@
         </div>
       </section>
 
-      <!-- Pestaña 5: Mapas y Visores -->
+      <!-- Pestaña 5: Vistas Dron 360° (Kuula / Momento360) -->
+      <section id="dron360" class="tab-content">
+        <div class="dron-layout">
+
+          <!-- COLUMNA IZQUIERDA (28%): Lista de vuelos y filtros -->
+          <aside class="panel-card dron-list-panel">
+            <div class="agenda-header">
+              <div>
+                <h2>Vistas Dron 360°</h2>
+                <small id="dron-contador" class="filter-label">0 capturas registradas</small>
+              </div>
+              <button id="btn-nuevo-dron" class="btn-primary btn-sm hidden">+ Agregar 360°</button>
+            </div>
+
+            <select id="filtro-dron-sector" class="filter-select dron-filter-select" title="Filtrar por Puesto o Sede">
+              <option value="">Todos los sectores / PVC</option>
+              <option value="Sede Central">Sede Administrativa RNTAM</option>
+              <option value="Base Temporal Fátima">Base Temporal Fátima</option>
+              <option value="Huisene">PVC Huisene</option>
+              <option value="Briolo">PVC Briolo</option>
+              <option value="Sandoval">PVC Sandoval</option>
+              <option value="Jorge Chávez">PVC Jorge Chávez</option>
+              <option value="La Torre">PVC La Torre</option>
+              <option value="Malinowski">PVC Malinowski</option>
+              <option value="Yarinal">PVC Yarinal</option>
+              <option value="Azul">PVC Azul</option>
+              <option value="Otorongo">PVC Otorongo</option>
+            </select>
+
+            <div class="agenda-filters" id="filtro-dron-privacidad">
+              <button class="chip-filter active" data-priv="todos">Todos</button>
+              <button class="chip-filter" data-priv="Pública">Pública (Kuula)</button>
+              <button class="chip-filter" data-priv="Interna">Interna (Momento360)</button>
+            </div>
+
+            <input
+              type="text"
+              id="buscador-dron"
+              class="search-compact"
+              placeholder="Buscar por título, notas o plataforma..."
+            >
+
+            <div id="dron-lista" class="dron-list"></div>
+          </aside>
+
+          <!-- COLUMNA DERECHA (72%): Visor interactivo 360° -->
+          <div class="panel-card dron-viewer-panel">
+            <div class="dron-viewer-header">
+              <div>
+                <h2 id="dron-visor-titulo">Selecciona una vista 360°</h2>
+                <div id="dron-visor-meta" class="dron-visor-meta">
+                  <span>Elige un vuelo de la lista izquierda para explorar el entorno en 360°</span>
+                </div>
+              </div>
+              <div class="dron-viewer-actions">
+                <a id="btn-dron-abrir-externo" href="#" target="_blank" rel="noopener noreferrer" class="doc-link hidden">Abrir externo</a>
+                <button id="btn-editar-dron" class="btn-edit hidden">Editar</button>
+                <button id="btn-eliminar-dron" class="btn-delete hidden">Eliminar</button>
+              </div>
+            </div>
+
+            <div id="dron-stage" class="dron-stage">
+              <div id="dron-empty-state" class="dron-empty-state">
+                <strong>Visor Panorámico RNTAM</strong>
+                <p>Compatible con enlaces de <b>Kuula</b> (vistas públicas) y <b>Momento360</b> (vuelos internos).</p>
+              </div>
+              <iframe
+                id="dron-iframe"
+                class="dron-iframe hidden"
+                title="Visor panorámico 360°"
+                src="about:blank"
+                allowfullscreen
+                loading="lazy"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="xr-spatial-tracking; gyroscope; accelerometer; fullscreen"
+              ></iframe>
+            </div>
+
+            <div id="dron-visor-notas" class="dron-visor-notas hidden"></div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Pestaña 6: Mapas y Visores -->
       <section id="mapas" class="tab-content">
         <h2>Mapas y Visores</h2>
         <p class="subtitle">Aquí incrustaremos los mapas interactivos, rutas y capas geográficas.</p>
@@ -658,6 +743,88 @@
         <button type="button" id="btn-eliminar-evento" class="btn-delete hidden">Eliminar registro</button>
         <button type="button" id="btn-ok-det-evento" class="btn-secondary">Cerrar</button>
       </div>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 5: AGREGAR / EDITAR VISTA DRON 360° (SOLO ADMIN) -->
+  <div id="modal-dron360" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card">
+      <div class="modal-header">
+        <h3 id="modal-dron-titulo">Agregar Vista Dron 360°</h3>
+        <button id="btn-cerrar-dron" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-dron360" class="form">
+        <input type="hidden" id="dron-id">
+
+        <div>
+          <label class="field-label">Título del vuelo / panorama</label>
+          <input type="text" id="dron-titulo" placeholder="Ej. Sobrevuelo panorámico PVC Yarinal" required>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Sector / PVC</label>
+            <select id="dron-sector" required>
+              <option value="Sede Central">Sede Administrativa RNTAM</option>
+              <option value="Base Temporal Fátima">Base Temporal Fátima</option>
+              <option value="Huisene">PVC Huisene</option>
+              <option value="Briolo">PVC Briolo</option>
+              <option value="Sandoval">PVC Sandoval</option>
+              <option value="Jorge Chávez">PVC Jorge Chávez</option>
+              <option value="La Torre">PVC La Torre</option>
+              <option value="Malinowski">PVC Malinowski</option>
+              <option value="Yarinal">PVC Yarinal</option>
+              <option value="Azul">PVC Azul</option>
+              <option value="Otorongo">PVC Otorongo</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Fecha de vuelo</label>
+            <input type="date" id="dron-fecha" required>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">Enlace o código &lt;iframe&gt; de Kuula / Momento360</label>
+          <input type="text" id="dron-embed" placeholder="Pega el enlace Share/Embed o el código <iframe> completo..." required>
+          <small id="dron-embed-ayuda" class="dron-embed-ayuda">Se detecta la plataforma automáticamente.</small>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Plataforma</label>
+            <select id="dron-plataforma" required>
+              <option value="Kuula">Kuula</option>
+              <option value="Momento360">Momento360</option>
+              <option value="Otro">Otro visor</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Clasificación / Privacidad</label>
+            <select id="dron-privacidad" required>
+              <option value="Pública">Pública (Difusión / General)</option>
+              <option value="Interna">Interna (Monitoreo reservado)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Altura aprox. (opcional)</label>
+            <input type="text" id="dron-altura" placeholder="Ej. 120 m">
+          </div>
+          <div>
+            <label class="field-label">Notas / Observaciones (opcional)</label>
+            <input type="text" id="dron-notas" placeholder="Clima, sector cubierto, referencias...">
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancelar-dron" class="btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-submit-dron" class="btn-primary">Guardar vista 360°</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -1350,3 +1350,180 @@ body {
   color: #ffffff;
   border-color: #0284c7;
 }
+/* ================= MÓDULO DRON 360° (28% IZQ / 72% DER) ================= */
+.dron-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 28fr) minmax(0, 72fr);
+  gap: 1.15rem;
+  align-items: stretch;
+}
+
+.dron-list-panel,
+.dron-viewer-panel {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 108px);
+  min-height: 580px;
+}
+
+.dron-filter-select {
+  width: 100%;
+  margin-bottom: 0.55rem;
+}
+
+.dron-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-right: 0.25rem;
+}
+
+.dron-item {
+  background: #f8faf9;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #1b4332;
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.dron-item:hover {
+  transform: translateX(2px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.dron-item:focus-visible {
+  outline: 2px solid #2d6a4f;
+  outline-offset: 2px;
+}
+
+.dron-item.selected {
+  background: #f0fdf4;
+  border-color: #1b4332;
+  box-shadow: 0 0 0 2px rgba(27, 67, 50, 0.15);
+}
+
+.dron-item.priv-interna { border-left-color: #d97706; }
+
+.dron-badges {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.3rem;
+}
+
+.badge-kuula { background: #dbeafe; color: #1e40af; }
+.badge-momento { background: #fef3c7; color: #92400e; }
+.badge-otro { background: #e5e7eb; color: #374151; }
+.badge-publica { background: #dcfce7; color: #166534; }
+.badge-interna { background: #fee2e2; color: #991b1b; }
+
+.dron-viewer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.dron-viewer-header h2 {
+  font-size: 1.15rem;
+  color: #1b4332;
+  margin-bottom: 0.25rem;
+}
+
+.dron-visor-meta {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 0.82rem;
+  color: #52606d;
+}
+
+.dron-viewer-actions {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.dron-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f1714;
+  border: 1px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dron-iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}
+
+.dron-iframe.hidden { display: none; }
+
+.dron-empty-state {
+  text-align: center;
+  color: #d8f3dc;
+  padding: 2rem;
+  max-width: 420px;
+}
+
+.dron-empty-state strong {
+  display: block;
+  font-size: 1.1rem;
+  margin-bottom: 0.4rem;
+  color: #ffffff;
+}
+
+.dron-empty-state p {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #b7e4c7;
+}
+
+.dron-visor-notas {
+  margin-top: 0.65rem;
+  padding: 0.6rem 0.8rem;
+  background: #f8faf9;
+  border-left: 3px solid #2d6a4f;
+  border-radius: 6px;
+  font-size: 0.84rem;
+  color: #334155;
+}
+
+.dron-embed-ayuda {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.76rem;
+  color: #52606d;
+}
+
+.dron-embed-ayuda.ok { color: #166534; }
+.dron-embed-ayuda.error { color: #b91c1c; }
+
+@media (max-width: 1024px) {
+  .dron-layout { grid-template-columns: 1fr; }
+  .dron-list-panel,
+  .dron-viewer-panel {
+    height: auto;
+    min-height: auto;
+  }
+  .dron-list { max-height: 320px; }
+  .dron-stage { min-height: 420px; }
+}
