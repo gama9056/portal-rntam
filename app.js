@@ -23,20 +23,43 @@ const btnNuevoPersonal = document.getElementById("btn-nuevo-personal");
 const filtroPvcSelect = document.getElementById("filtro-pvc");
 const filtroModalidadSelect = document.getElementById("filtro-modalidad");
 const buscadorPersonal = document.getElementById("buscador-personal");
-
-// Modales de Personal
 const modalPerfil = document.getElementById("modal-perfil-personal");
 const modalEditar = document.getElementById("modal-editar-personal");
 const btnAbrirModal = document.getElementById("btn-abrir-modal");
 const btnEliminarPersonal = document.getElementById("btn-eliminar-personal");
 
+// Elementos de Calendario
+const btnNuevoEvento = document.getElementById("btn-nuevo-evento");
+const modalNuevoEvento = document.getElementById("modal-nuevo-evento");
+const modalDetalleEvento = document.getElementById("modal-detalle-evento");
+const btnEliminarEvento = document.getElementById("btn-eliminar-evento");
+
 let documentosCache = [];
 let personalCache = [];
+let eventosCache = [];
 let esAdmin = false;
 let personaActiva = null;
 let radarChart = null;
 let mapaRntam = null;
 let marcadoresMapa = [];
+
+// Estado del Calendario
+const fechaActual = new Date();
+let calAnio = fechaActual.getFullYear();
+let calMes = fechaActual.getMonth(); // 0 - 11
+let calModoZoom = "mes"; // "mes" | "anio"
+let agendaCategoriaFiltro = "todos";
+let eventoDetalleActivo = null;
+
+const NOMBRES_MESES = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+];
+
+const NOMBRES_MESES_CORTO = [
+  "ene", "feb", "mar", "abr", "may", "jun",
+  "jul", "ago", "sep", "oct", "nov", "dic"
+];
 
 // 11 Ubicaciones exactas en WGS84 (convertidas desde UTM Zona 19S)
 const PUNTOS_MAPA = [
@@ -84,16 +107,20 @@ async function mostrarPortal(user) {
     btnNuevoPersonal.classList.remove("hidden");
     btnAbrirModal.classList.remove("hidden");
     btnEliminarPersonal.classList.remove("hidden");
+    btnNuevoEvento.classList.remove("hidden");
+    btnEliminarEvento.classList.remove("hidden");
     userRoleSpan.textContent = "Administrador";
   } else {
     navRegistrar.classList.add("hidden");
     btnNuevoPersonal.classList.add("hidden");
     btnAbrirModal.classList.add("hidden");
     btnEliminarPersonal.classList.add("hidden");
+    btnNuevoEvento.classList.add("hidden");
+    btnEliminarEvento.classList.add("hidden");
     userRoleSpan.textContent = "Consulta";
   }
 
-  await Promise.all([cargarDocumentos(), cargarPersonal()]);
+  await Promise.all([cargarDocumentos(), cargarPersonal(), cargarCalendario()]);
 }
 
 loginForm.addEventListener("submit", async (e) => {
@@ -135,8 +162,13 @@ botones.forEach(boton => {
     const tabId = boton.dataset.tab;
     document.getElementById(tabId).classList.add("active");
 
-    if (tabId === "personal") {
+    if (tabId === "personal" || tabId === "calendario") {
       mainContainer.classList.add("wide-mode");
+    } else {
+      mainContainer.classList.remove("wide-mode");
+    }
+
+    if (tabId === "personal") {
       inicializarMapaSiNoExiste();
       setTimeout(() => {
         if (mapaRntam) {
@@ -144,8 +176,10 @@ botones.forEach(boton => {
           ajustarEncuadreMapa();
         }
       }, 80);
-    } else {
-      mainContainer.classList.remove("wide-mode");
+    }
+
+    if (tabId === "calendario") {
+      renderizarAgendaYCalendario();
     }
   });
 });
@@ -254,7 +288,7 @@ document.getElementById("form-doc").addEventListener("submit", async (e) => {
 });
 
 // =========================================================================
-// 5. MÓDULO PERSONAL RNTAM (ROSTER, MAPA 11 PUNTOS, ESTADÍSTICAS Y MODALES)
+// 5. MÓDULO PERSONAL RNTAM
 // =========================================================================
 function obtenerAvatar(persona) {
   if (persona && persona.foto_url && persona.foto_url.trim() !== "") {
@@ -364,9 +398,7 @@ function inicializarOActualizarRadar(datosSkills) {
         responsive: true,
         maintainAspectRatio: false,
         layout: { padding: 8 },
-        plugins: {
-          legend: { display: false }
-        },
+        plugins: { legend: { display: false } },
         scales: {
           r: {
             min: 0,
@@ -394,6 +426,14 @@ function inicializarOActualizarRadar(datosSkills) {
   }
 }
 
+function poblarDatalistPersonal() {
+  const datalist = document.getElementById("datalist-personal-rntam");
+  if (!datalist) return;
+  datalist.innerHTML = personalCache
+    .map(p => `<option value="${escaparAtributo(p.nombres + " " + p.apellidos)}">`)
+    .join("");
+}
+
 async function cargarPersonal() {
   const { data, error } = await db
     .from("personal")
@@ -406,7 +446,9 @@ async function cargarPersonal() {
   }
 
   personalCache = data || [];
+  poblarDatalistPersonal();
   renderizarRosterYStats();
+  renderizarAgendaYCalendario();
 }
 
 function abrirVentanaPerfil(persona) {
@@ -504,12 +546,10 @@ function renderizarRosterYStats() {
     return coincidePvc && coincideMod && coincideTexto;
   });
 
-  // Actualizar etiqueta de estado del filtro
   const etiquetaPvc = pvcFiltro ? formatearNombreUbicacion(pvcFiltro) : "Todos los sectores";
   document.getElementById("filtro-activo-texto").textContent =
     `Mostrando: ${etiquetaPvc} (${filtrados.length} ${filtrados.length === 1 ? "persona" : "personas"})`;
 
-  // 1. Pintar cuadrícula de avatares (solo personajes)
   grid.innerHTML = "";
   if (filtrados.length === 0) {
     grid.innerHTML = `<p class="empty-roster">No hay personal registrado con este filtro.</p>`;
@@ -530,7 +570,6 @@ function renderizarRosterYStats() {
     });
   }
 
-  // 2. Actualizar estadísticas generales (se recalculan según el filtro activo)
   document.getElementById("stat-total").textContent = filtrados.length;
 
   let totalCas = 0, totalLey = 0, totalLocador = 0;
@@ -546,7 +585,6 @@ function renderizarRosterYStats() {
   document.getElementById("stat-ley").textContent = totalLey;
   document.getElementById("stat-locador").textContent = totalLocador;
 
-  // 3. Actualizar desglose de habilidades (Avanzado, Intermedio, Básico, Nulo)
   actualizarConteoHabilidad(filtrados, "skill_carro", "carro");
   actualizarConteoHabilidad(filtrados, "skill_moto", "moto");
   actualizarConteoHabilidad(filtrados, "skill_carguero", "carguero");
@@ -554,7 +592,6 @@ function renderizarRosterYStats() {
   actualizarConteoHabilidad(filtrados, "skill_fuera_borda", "fuera");
 }
 
-// Eventos de filtros y sincronización con mapa
 filtroPvcSelect.addEventListener("change", () => {
   actualizarMarcadoresActivos();
   renderizarRosterYStats();
@@ -576,15 +613,11 @@ filtroPvcSelect.addEventListener("change", () => {
 filtroModalidadSelect.addEventListener("change", renderizarRosterYStats);
 buscadorPersonal.addEventListener("input", renderizarRosterYStats);
 
-// Cerrar ventana emergente de perfil
 document.getElementById("btn-cerrar-perfil").addEventListener("click", cerrarVentanaPerfil);
 modalPerfil.addEventListener("click", (e) => {
   if (e.target === modalPerfil) cerrarVentanaPerfil();
 });
 
-// =========================================================================
-// 6. AGREGAR, EDITAR Y QUITAR PERSONAL (SOLO ADMIN)
-// =========================================================================
 btnNuevoPersonal.addEventListener("click", () => {
   if (!esAdmin) return;
   document.getElementById("edit-id").value = "";
@@ -633,14 +666,6 @@ modalEditar.addEventListener("click", (e) => {
   if (e.target === modalEditar) cerrarModalEditar();
 });
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    cerrarVentanaPerfil();
-    cerrarModalEditar();
-  }
-});
-
-// Guardar (Agregar nuevo o Actualizar existente)
 document.getElementById("form-editar-personal").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!esAdmin) return;
@@ -685,7 +710,6 @@ document.getElementById("form-editar-personal").addEventListener("submit", async
   if (personaGuardada) abrirVentanaPerfil(personaGuardada);
 });
 
-// Quitar personal (solo Administrador)
 btnEliminarPersonal.addEventListener("click", async () => {
   if (!esAdmin || !personaActiva) return;
 
@@ -699,6 +723,698 @@ btnEliminarPersonal.addEventListener("click", async () => {
     personaActiva = null;
     cerrarVentanaPerfil();
     await cargarPersonal();
+  }
+});
+
+// =========================================================================
+// 6. MÓDULO CALENDARIO DEL PERSONAL Y GESTIÓN OPERATIVA
+// =========================================================================
+
+// Utilidades de fechas exactas sin desfase horario
+function parsearFechaLocal(fechaStr) {
+  if (!fechaStr || !/^\d{4}-\d{2}-\d{2}$/.test(fechaStr)) return null;
+  const [y, m, d] = fechaStr.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function formatearISO(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function sumarDiasCalendario(fechaStr, dias) {
+  const base = parsearFechaLocal(fechaStr);
+  if (!base) return "";
+  const resultado = new Date(base.getFullYear(), base.getMonth(), base.getDate() + Number(dias));
+  return formatearISO(resultado);
+}
+
+function calcularDiferenciaDias(fechaStr) {
+  const hoy = new Date();
+  const hoyLocal = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const objetivo = parsearFechaLocal(fechaStr);
+  if (!objetivo) return 0;
+  return Math.round((objetivo - hoyLocal) / (1000 * 60 * 60 * 24));
+}
+
+function formatearFechaHumana(fechaStr) {
+  const dt = parsearFechaLocal(fechaStr);
+  if (!dt) return fechaStr;
+  return `${dt.getDate()} de ${NOMBRES_MESES[dt.getMonth()].toLowerCase()}`;
+}
+
+function formatearEtiquetaRelativa(diffDias, fechaStr) {
+  const fechaCorta = formatearFechaHumana(fechaStr);
+  if (diffDias === 0) return `Hoy (${fechaCorta})`;
+  if (diffDias === 1) return `Mañana (${fechaCorta})`;
+  if (diffDias > 1) return `En ${diffDias} días (${fechaCorta})`;
+  if (diffDias === -1) return `Ayer (${fechaCorta})`;
+  return `Hace ${Math.abs(diffDias)} días (${fechaCorta})`;
+}
+
+const ETIQUETAS_CATEGORIA = {
+  os: "Orden de Servicio",
+  cumpleanos: "Cumpleaños",
+  tarea: "Delegación",
+  feriado: "Feriado"
+};
+
+async function cargarCalendario() {
+  const { data, error } = await db
+    .from("calendario_eventos")
+    .select("*")
+    .order("fecha", { ascending: true });
+
+  if (error) {
+    console.warn("Tabla calendario_eventos aún no disponible o sin registros:", error.message);
+    eventosCache = [];
+  } else {
+    eventosCache = data || [];
+  }
+
+  renderizarAgendaYCalendario();
+}
+
+// Combina eventos guardados en Supabase + cumpleaños automáticos del roster de Personal
+function obtenerEventosProyectadosParaAnio(anio) {
+  const lista = [];
+
+  // 1. Eventos registrados en calendario_eventos
+  eventosCache.forEach(ev => {
+    const dt = parsearFechaLocal(ev.fecha);
+    if (!dt) return;
+
+    if (ev.es_anual || ev.categoria === "cumpleanos") {
+      const fechaAnio = formatearISO(new Date(anio, dt.getMonth(), dt.getDate()));
+      lista.push({
+        ...ev,
+        fechaEfectiva: fechaAnio,
+        origen: "bd"
+      });
+    } else if (dt.getFullYear() === anio) {
+      lista.push({
+        ...ev,
+        fechaEfectiva: ev.fecha,
+        origen: "bd"
+      });
+    }
+  });
+
+  // 2. Cumpleaños automáticos desde la tabla personal (si tienen fecha_nacimiento)
+  personalCache.forEach(p => {
+    const dtNac = parsearFechaLocal(p.fecha_nacimiento);
+    if (!dtNac) return;
+
+    const fechaCumple = formatearISO(new Date(anio, dtNac.getMonth(), dtNac.getDate()));
+    const nombreCompleto = `${p.nombres} ${p.apellidos}`.trim();
+
+    lista.push({
+      id: `personal-${p.id}-${anio}`,
+      categoria: "cumpleanos",
+      titulo: `Cumpleaños de ${nombreCompleto}`,
+      fecha: p.fecha_nacimiento,
+      fechaEfectiva: fechaCumple,
+      es_anual: true,
+      responsable: nombreCompleto,
+      descripcion: `Personal asignado a ${formatearNombreUbicacion(p.pvc_asignado)} (${p.cargo})`,
+      origen: "personal"
+    });
+  });
+
+  return lista;
+}
+
+function obtenerProximosEventosOrdenados() {
+  const hoy = new Date();
+  const anioActual = hoy.getFullYear();
+  const candidatos = [
+    ...obtenerEventosProyectadosParaAnio(anioActual),
+    ...obtenerEventosProyectadosParaAnio(anioActual + 1)
+  ];
+
+  // Evitar duplicar eventos anuales entre año actual y siguiente: conservar solo la próxima ocurrencia >= hoy
+  const vistos = new Set();
+  const futuros = [];
+
+  candidatos
+    .map(ev => ({
+      ...ev,
+      diffDias: calcularDiferenciaDias(ev.fechaEfectiva)
+    }))
+    .filter(ev => ev.diffDias >= 0)
+    .sort((a, b) => a.diffDias - b.diffDias)
+    .forEach(ev => {
+      const claveUnica = `${ev.origen}-${ev.id}-${ev.categoria}-${ev.titulo}`;
+      if (!vistos.has(claveUnica)) {
+        vistos.add(claveUnica);
+        futuros.push(ev);
+      }
+    });
+
+  return futuros;
+}
+
+function renderizarAgendaCronologica() {
+  const contenedor = document.getElementById("agenda-lista");
+  const proximos = obtenerProximosEventosOrdenados().filter(ev =>
+    agendaCategoriaFiltro === "todos" || ev.categoria === agendaCategoriaFiltro
+  );
+
+  document.getElementById("agenda-subtitulo").textContent =
+    `${proximos.length} ${proximos.length === 1 ? "evento próximo" : "eventos próximos"}`;
+
+  if (proximos.length === 0) {
+    contenedor.innerHTML = `<p class="empty-roster">No hay eventos próximos en esta categoría.</p>`;
+    return;
+  }
+
+  contenedor.innerHTML = "";
+  proximos.forEach(ev => {
+    const esAlertaAmbar = ev.categoria === "os" && ev.diffDias <= 5;
+    const item = document.createElement("div");
+    item.className = `agenda-item cat-${ev.categoria}${esAlertaAmbar ? " alerta-ambar" : ""}`;
+
+    const textoRelativo = formatearEtiquetaRelativa(ev.diffDias, ev.fechaEfectiva);
+    const detalleSub = ev.categoria === "os"
+      ? `${ev.codigo_os || "OS"} · Resp: ${ev.responsable || "Sin asignar"}`
+      : ev.responsable
+        ? `Responsable: ${ev.responsable}`
+        : ev.descripcion || "";
+
+    item.innerHTML = `
+      <div class="agenda-item-top">
+        <span class="rel-time">${esAlertaAmbar ? "⚠️ " : ""}${textoRelativo}</span>
+        <span class="cat-badge badge-${ev.categoria}">${ETIQUETAS_CATEGORIA[ev.categoria]}</span>
+      </div>
+      <div class="agenda-item-title">${ev.titulo}</div>
+      ${detalleSub ? `<div class="agenda-item-sub">${detalleSub}</div>` : ""}
+    `;
+
+    item.addEventListener("click", () => abrirDetalleEvento(ev));
+    contenedor.appendChild(item);
+  });
+}
+
+function renderizarVistaMensual() {
+  document.getElementById("cal-titulo-periodo").textContent = `${NOMBRES_MESES[calMes]} ${calAnio}`;
+  const grid = document.getElementById("cal-grid-mes");
+  grid.innerHTML = "";
+
+  const eventosAnio = obtenerEventosProyectadosParaAnio(calAnio);
+  const mapaPorFecha = new Map();
+  eventosAnio.forEach(ev => {
+    if (!mapaPorFecha.has(ev.fechaEfectiva)) mapaPorFecha.set(ev.fechaEfectiva, []);
+    mapaPorFecha.get(ev.fechaEfectiva).push(ev);
+  });
+
+  const hoyISO = formatearISO(new Date());
+  const primerDiaMes = new Date(calAnio, calMes, 1);
+  // Convertir domingo (0) a índice 6 para semana iniciada en Lunes
+  const offsetInicio = (primerDiaMes.getDay() + 6) % 7;
+  const diasEnMes = new Date(calAnio, calMes + 1, 0).getDate();
+  const totalCeldas = Math.ceil((offsetInicio + diasEnMes) / 7) * 7;
+
+  for (let i = 0; i < totalCeldas; i++) {
+    const fechaCelda = new Date(calAnio, calMes, 1 - offsetInicio + i);
+    const iso = formatearISO(fechaCelda);
+    const esMesActual = fechaCelda.getMonth() === calMes;
+    const eventosDia = mapaPorFecha.get(iso) || [];
+    const tieneFeriado = eventosDia.some(e => e.categoria === "feriado");
+
+    const celda = document.createElement("div");
+    celda.className = "cal-day-cell"
+      + (!esMesActual ? " other-month" : "")
+      + (tieneFeriado ? " is-holiday" : "")
+      + (iso === hoyISO ? " is-today" : "");
+
+    const headerDia = document.createElement("div");
+    headerDia.className = "cal-day-num";
+    headerDia.innerHTML = `<span>${fechaCelda.getDate()}</span>${iso === hoyISO ? '<span class="today-pill">Hoy</span>' : ""}`;
+    celda.appendChild(headerDia);
+
+    const stack = document.createElement("div");
+    stack.className = "cal-events-stack";
+
+    eventosDia.forEach(ev => {
+      const diff = calcularDiferenciaDias(ev.fechaEfectiva);
+      const alerta = ev.categoria === "os" && diff >= 0 && diff <= 5;
+      const chip = document.createElement("div");
+      chip.className = `cal-chip cat-${ev.categoria}${alerta ? " alerta-ambar" : ""}`;
+      chip.textContent = ev.titulo;
+      chip.title = `${ev.titulo} (${ETIQUETAS_CATEGORIA[ev.categoria]})`;
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        abrirDetalleEvento(ev);
+      });
+      stack.appendChild(chip);
+    });
+
+    celda.appendChild(stack);
+    grid.appendChild(celda);
+  }
+}
+
+function renderizarVistaAnual() {
+  document.getElementById("cal-titulo-periodo").textContent = `Año ${calAnio}`;
+  const gridAnio = document.getElementById("cal-grid-anio");
+  gridAnio.innerHTML = "";
+
+  const eventosAnio = obtenerEventosProyectadosParaAnio(calAnio);
+  const conteoPorFecha = new Map();
+  eventosAnio.forEach(ev => {
+    conteoPorFecha.set(ev.fechaEfectiva, (conteoPorFecha.get(ev.fechaEfectiva) || 0) + 1);
+  });
+
+  const hoy = new Date();
+  const hoyISO = formatearISO(hoy);
+
+  for (let m = 0; m < 12; m++) {
+    const card = document.createElement("div");
+    const esMesActual = calAnio === hoy.getFullYear() && m === hoy.getMonth();
+    card.className = "mini-month-card" + (esMesActual ? " current-month" : "");
+
+    const primerDia = new Date(calAnio, m, 1);
+    const offset = (primerDia.getDay() + 6) % 7;
+    const diasMes = new Date(calAnio, m + 1, 0).getDate();
+
+    let totalEventosMes = 0;
+    let celdasHTML = "";
+
+    for (let b = 0; b < offset; b++) {
+      celdasHTML += `<span class="mini-day"></span>`;
+    }
+
+    for (let d = 1; d <= diasMes; d++) {
+      const iso = formatearISO(new Date(calAnio, m, d));
+      const carga = conteoPorFecha.get(iso) || 0;
+      totalEventosMes += carga;
+      const heatClass = carga >= 3 ? " heat-3" : carga === 2 ? " heat-2" : carga === 1 ? " heat-1" : "";
+      const todayClass = iso === hoyISO ? " is-today-mini" : "";
+      celdasHTML += `<span class="mini-day${heatClass}${todayClass}">${d}</span>`;
+    }
+
+    card.innerHTML = `
+      <div class="mini-month-title">
+        <span>${NOMBRES_MESES[m]}</span>
+        <span class="mini-month-count">${totalEventosMes} ev.</span>
+      </div>
+      <div class="mini-days-grid">${celdasHTML}</div>
+    `;
+
+    // Drill-down: clic en un mes hace Zoom In directamente a ese mes
+    card.addEventListener("click", () => {
+      calMes = m;
+      cambiarZoomCalendario("mes");
+    });
+
+    gridAnio.appendChild(card);
+  }
+}
+
+function cambiarZoomCalendario(nuevoModo) {
+  calModoZoom = nuevoModo;
+  const vistaMes = document.getElementById("cal-vista-mes");
+  const vistaAnio = document.getElementById("cal-vista-anio");
+  const btnZoom = document.getElementById("btn-cal-zoom");
+
+  if (calModoZoom === "anio") {
+    vistaMes.classList.add("hidden");
+    vistaAnio.classList.remove("hidden");
+    btnZoom.textContent = "Vista Mensual (Zoom In)";
+    renderizarVistaAnual();
+  } else {
+    vistaAnio.classList.add("hidden");
+    vistaMes.classList.remove("hidden");
+    btnZoom.textContent = "Vista Anual (Zoom Out)";
+    renderizarVistaMensual();
+  }
+}
+
+function renderizarAgendaYCalendario() {
+  renderizarAgendaCronologica();
+  if (calModoZoom === "anio") {
+    renderizarVistaAnual();
+  } else {
+    renderizarVistaMensual();
+  }
+}
+
+// Controles de navegación y Zoom Semántico
+document.getElementById("btn-cal-prev").addEventListener("click", () => {
+  if (calModoZoom === "anio") {
+    calAnio--;
+  } else {
+    calMes--;
+    if (calMes < 0) {
+      calMes = 11;
+      calAnio--;
+    }
+  }
+  renderizarAgendaYCalendario();
+});
+
+document.getElementById("btn-cal-next").addEventListener("click", () => {
+  if (calModoZoom === "anio") {
+    calAnio++;
+  } else {
+    calMes++;
+    if (calMes > 11) {
+      calMes = 0;
+      calAnio++;
+    }
+  }
+  renderizarAgendaYCalendario();
+});
+
+document.getElementById("btn-cal-hoy").addEventListener("click", () => {
+  const hoy = new Date();
+  calAnio = hoy.getFullYear();
+  calMes = hoy.getMonth();
+  cambiarZoomCalendario("mes");
+});
+
+document.getElementById("btn-cal-zoom").addEventListener("click", () => {
+  cambiarZoomCalendario(calModoZoom === "mes" ? "anio" : "mes");
+});
+
+// Zoom Semántico con Ctrl + Rueda del ratón o gesto de pellizco en trackpad
+const calSurface = document.getElementById("cal-zoom-surface");
+calSurface.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  if (e.deltaY > 0 && calModoZoom === "mes") {
+    cambiarZoomCalendario("anio");
+  } else if (e.deltaY < 0 && calModoZoom === "anio") {
+    cambiarZoomCalendario("mes");
+  }
+}, { passive: false });
+
+// Zoom Semántico con gesto táctil de pellizco (móvil/tablet)
+let distanciaPellizcoInicial = null;
+calSurface.addEventListener("touchstart", (e) => {
+  if (e.touches.length === 2) {
+    distanciaPellizcoInicial = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+}, { passive: true });
+
+calSurface.addEventListener("touchmove", (e) => {
+  if (e.touches.length === 2 && distanciaPellizcoInicial !== null) {
+    const distActual = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    if (distActual < distanciaPellizcoInicial - 35 && calModoZoom === "mes") {
+      cambiarZoomCalendario("anio");
+      distanciaPellizcoInicial = null;
+    } else if (distActual > distanciaPellizcoInicial + 35 && calModoZoom === "anio") {
+      cambiarZoomCalendario("mes");
+      distanciaPellizcoInicial = null;
+    }
+  }
+}, { passive: true });
+
+// Filtros rápidos de la Agenda Cronológica
+document.getElementById("agenda-filtros").addEventListener("click", (e) => {
+  if (!e.target.classList.contains("chip-filter")) return;
+  document.querySelectorAll("#agenda-filtros .chip-filter").forEach(b => b.classList.remove("active"));
+  e.target.classList.add("active");
+  agendaCategoriaFiltro = e.target.dataset.cat;
+  renderizarAgendaCronologica();
+});
+
+// =========================================================================
+// 7. MODAL DE REGISTRO DE EVENTOS Y ÓRDENES DE SERVICIO (SOLO ADMIN)
+// =========================================================================
+const evCategoriaSelect = document.getElementById("ev-categoria");
+const bloqueSimple = document.getElementById("bloque-evento-simple");
+const bloqueOs = document.getElementById("bloque-evento-os");
+const osEntregablesLista = document.getElementById("os-entregables-lista");
+
+function actualizarVistaFormularioEvento() {
+  const cat = evCategoriaSelect.value;
+  if (cat === "os") {
+    bloqueOs.classList.remove("hidden");
+    bloqueSimple.classList.add("hidden");
+  } else {
+    bloqueOs.classList.add("hidden");
+    bloqueSimple.classList.remove("hidden");
+
+    const lblTitulo = document.getElementById("lbl-ev-titulo");
+    const grpResp = document.getElementById("grupo-ev-responsable");
+    const grpAnual = document.getElementById("grupo-ev-anual");
+    const chkAnual = document.getElementById("ev-es-anual");
+
+    if (cat === "cumpleanos") {
+      lblTitulo.textContent = "Nombre del Cumpleañero(a)";
+      grpResp.classList.add("hidden");
+      grpAnual.classList.remove("hidden");
+      chkAnual.checked = true;
+    } else if (cat === "feriado") {
+      lblTitulo.textContent = "Nombre del Feriado";
+      grpResp.classList.add("hidden");
+      grpAnual.classList.remove("hidden");
+      chkAnual.checked = false;
+    } else {
+      lblTitulo.textContent = "Tarea / Función Delegada";
+      grpResp.classList.remove("hidden");
+      grpAnual.classList.add("hidden");
+      chkAnual.checked = false;
+    }
+  }
+}
+
+function recalcularFechasEntregablesOS() {
+  const fechaEmision = document.getElementById("os-fecha-emision").value;
+  const modo = document.getElementById("os-modo-plazo").value;
+  const filas = osEntregablesLista.querySelectorAll(".os-entregable-row");
+
+  let fechaCursor = fechaEmision;
+
+  filas.forEach((fila, index) => {
+    fila.querySelector(".ent-label").textContent = `Entregable ${index + 1}:`;
+    const dias = parseInt(fila.querySelector(".ent-dias").value, 10);
+    const previewSpan = fila.querySelector(".os-preview-date");
+
+    if (!fechaEmision || isNaN(dias) || dias <= 0) {
+      previewSpan.textContent = "Define emisión y días";
+      return;
+    }
+
+    const baseCalculo = modo === "secuencial" ? fechaCursor : fechaEmision;
+    const fechaVenc = sumarDiasCalendario(baseCalculo, dias);
+    fechaCursor = fechaVenc;
+
+    const dt = parsearFechaLocal(fechaVenc);
+    previewSpan.textContent = dt
+      ? `Vence: ${dt.getDate()} ${NOMBRES_MESES_CORTO[dt.getMonth()]} ${dt.getFullYear()}`
+      : "-";
+  });
+}
+
+function agregarFilaEntregableOS(diasDefecto = 25) {
+  const fila = document.createElement("div");
+  fila.className = "os-entregable-row";
+  fila.innerHTML = `
+    <strong class="ent-label">Entregable:</strong>
+    <input type="number" class="ent-dias" min="1" max="365" value="${diasDefecto}" placeholder="Días" required>
+    <span class="os-preview-date">-</span>
+    <button type="button" class="btn-remove-ent" title="Quitar entregable">&times;</button>
+  `;
+
+  fila.querySelector(".ent-dias").addEventListener("input", recalcularFechasEntregablesOS);
+  fila.querySelector(".btn-remove-ent").addEventListener("click", () => {
+    if (osEntregablesLista.children.length > 1) {
+      fila.remove();
+      recalcularFechasEntregablesOS();
+    }
+  });
+
+  osEntregablesLista.appendChild(fila);
+  recalcularFechasEntregablesOS();
+}
+
+evCategoriaSelect.addEventListener("change", actualizarVistaFormularioEvento);
+document.getElementById("os-fecha-emision").addEventListener("change", recalcularFechasEntregablesOS);
+document.getElementById("os-modo-plazo").addEventListener("change", recalcularFechasEntregablesOS);
+document.getElementById("btn-add-entregable").addEventListener("click", () => agregarFilaEntregableOS(25));
+
+btnNuevoEvento.addEventListener("click", () => {
+  if (!esAdmin) return;
+  document.getElementById("form-nuevo-evento").reset();
+  evCategoriaSelect.value = "os";
+  const hoyISO = formatearISO(new Date());
+  document.getElementById("ev-fecha").value = hoyISO;
+  document.getElementById("os-fecha-emision").value = hoyISO;
+
+  osEntregablesLista.innerHTML = "";
+  agregarFilaEntregableOS(25);
+  agregarFilaEntregableOS(25);
+
+  actualizarVistaFormularioEvento();
+  modalNuevoEvento.classList.remove("hidden");
+});
+
+const cerrarModalNuevoEvento = () => modalNuevoEvento.classList.add("hidden");
+document.getElementById("btn-cerrar-evento").addEventListener("click", cerrarModalNuevoEvento);
+document.getElementById("btn-cancelar-evento").addEventListener("click", cerrarModalNuevoEvento);
+
+document.getElementById("form-nuevo-evento").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+
+  const cat = evCategoriaSelect.value;
+  let registrosAInsertar = [];
+
+  if (cat === "os") {
+    const codigo = document.getElementById("os-codigo").value.trim();
+    const responsable = document.getElementById("os-responsable").value.trim();
+    const fechaEmision = document.getElementById("os-fecha-emision").value;
+    const modo = document.getElementById("os-modo-plazo").value;
+
+    if (!codigo || !fechaEmision) {
+      alert("Ingresa el código de la Orden de Servicio y la Fecha de Emisión.");
+      return;
+    }
+
+    const filas = osEntregablesLista.querySelectorAll(".os-entregable-row");
+    const grupoOs = `OS-${Date.now()}`;
+    let fechaCursor = fechaEmision;
+
+    filas.forEach((fila, idx) => {
+      const dias = parseInt(fila.querySelector(".ent-dias").value, 10);
+      if (isNaN(dias) || dias <= 0) return;
+
+      const base = modo === "secuencial" ? fechaCursor : fechaEmision;
+      const fechaVenc = sumarDiasCalendario(base, dias);
+      fechaCursor = fechaVenc;
+
+      registrosAInsertar.push({
+        categoria: "os",
+        titulo: `Entregable ${idx + 1} – ${codigo}`,
+        fecha: fechaVenc,
+        es_anual: false,
+        responsable,
+        descripcion: `Plazo de ${dias} días (${modo}) desde emisión ${fechaEmision}`,
+        codigo_os: codigo,
+        fecha_emision: fechaEmision,
+        entregable_num: idx + 1,
+        plazo_dias: dias,
+        grupo_os: grupoOs
+      });
+    });
+
+    if (registrosAInsertar.length === 0) {
+      alert("Agrega al menos un entregable con días válidos.");
+      return;
+    }
+  } else {
+    const tituloRaw = document.getElementById("ev-titulo").value.trim();
+    const fecha = document.getElementById("ev-fecha").value;
+    if (!tituloRaw || !fecha) {
+      alert("Completa el título y la fecha.");
+      return;
+    }
+
+    const tituloFinal = cat === "cumpleanos" && !tituloRaw.toLowerCase().startsWith("cumpleaños")
+      ? `Cumpleaños de ${tituloRaw}`
+      : tituloRaw;
+
+    registrosAInsertar.push({
+      categoria: cat,
+      titulo: tituloFinal,
+      fecha,
+      es_anual: cat === "cumpleanos" ? true : document.getElementById("ev-es-anual").checked,
+      responsable: cat === "tarea" ? document.getElementById("ev-responsable").value.trim() : "",
+      descripcion: document.getElementById("ev-descripcion").value.trim()
+    });
+  }
+
+  const { error } = await db.from("calendario_eventos").insert(registrosAInsertar);
+  if (error) {
+    alert("Error al guardar en el calendario: " + error.message);
+    return;
+  }
+
+  cerrarModalNuevoEvento();
+  await cargarCalendario();
+});
+
+// Modal de Detalle y Eliminación de Evento
+function abrirDetalleEvento(ev) {
+  eventoDetalleActivo = ev;
+  const badge = document.getElementById("det-ev-badge");
+  badge.className = `cat-badge badge-${ev.categoria}`;
+  badge.textContent = ETIQUETAS_CATEGORIA[ev.categoria];
+
+  document.getElementById("det-ev-titulo").textContent = ev.titulo;
+
+  const diff = calcularDiferenciaDias(ev.fechaEfectiva);
+  const items = [
+    `<li><strong>Fecha:</strong> ${ev.fechaEfectiva} (${formatearEtiquetaRelativa(diff, ev.fechaEfectiva)})</li>`
+  ];
+
+  if (ev.categoria === "os") {
+    items.push(`<li><strong>Orden de Servicio:</strong> ${ev.codigo_os || "-"}</li>`);
+    items.push(`<li><strong>Proveedor / Responsable:</strong> ${ev.responsable || "-"}</li>`);
+    items.push(`<li><strong>Fecha de Emisión:</strong> ${ev.fecha_emision || "-"}</li>`);
+    items.push(`<li><strong>Entregable:</strong> #${ev.entregable_num || 1} (${ev.plazo_dias || 0} días)</li>`);
+  } else if (ev.responsable) {
+    items.push(`<li><strong>Responsable:</strong> ${ev.responsable}</li>`);
+  }
+
+  if (ev.descripcion) {
+    items.push(`<li><strong>Detalle:</strong> ${ev.descripcion}</li>`);
+  }
+
+  if (ev.origen === "personal") {
+    items.push(`<li><small>Sincronizado automáticamente desde la ficha de Personal.</small></li>`);
+  }
+
+  document.getElementById("det-ev-lista").innerHTML = items.join("");
+
+  // Solo permitir borrar eventos creados en calendario_eventos (no los cumpleaños sincronizados desde Personal)
+  if (esAdmin && ev.origen === "bd") {
+    btnEliminarEvento.classList.remove("hidden");
+  } else {
+    btnEliminarEvento.classList.add("hidden");
+  }
+
+  modalDetalleEvento.classList.remove("hidden");
+}
+
+const cerrarModalDetalleEvento = () => modalDetalleEvento.classList.add("hidden");
+document.getElementById("btn-cerrar-det-evento").addEventListener("click", cerrarModalDetalleEvento);
+document.getElementById("btn-ok-det-evento").addEventListener("click", cerrarModalDetalleEvento);
+
+btnEliminarEvento.addEventListener("click", async () => {
+  if (!esAdmin || !eventoDetalleActivo || eventoDetalleActivo.origen !== "bd") return;
+
+  if (!confirm(`¿Eliminar "${eventoDetalleActivo.titulo}" del calendario?`)) return;
+
+  const { error } = await db
+    .from("calendario_eventos")
+    .delete()
+    .eq("id", eventoDetalleActivo.id);
+
+  if (error) {
+    alert("No se pudo eliminar: " + error.message);
+  } else {
+    cerrarModalDetalleEvento();
+    await cargarCalendario();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    cerrarVentanaPerfil();
+    cerrarModalEditar();
+    cerrarModalNuevoEvento();
+    cerrarModalDetalleEvento();
   }
 });
 

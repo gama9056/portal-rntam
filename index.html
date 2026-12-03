@@ -43,6 +43,7 @@
         <button class="nav-btn active" data-tab="inicio">Inicio</button>
         <button class="nav-btn" data-tab="documentos">Documentos</button>
         <button class="nav-btn" data-tab="personal">Personal</button>
+        <button class="nav-btn" data-tab="calendario">Calendario</button>
         <button class="nav-btn" data-tab="mapas">Mapas y Visores</button>
         <button id="nav-registrar" class="nav-btn hidden" data-tab="registrar">Subir / Registrar</button>
         <button id="btn-logout" class="nav-btn logout-btn">Salir</button>
@@ -80,7 +81,7 @@
         <ul id="lista-docs" class="doc-list"></ul>
       </section>
 
-      <!-- Pestaña 3: Personal RNTAM (Pantalla completa: Izq Roster / Der Mapa + Estadísticas) -->
+      <!-- Pestaña 3: Personal RNTAM -->
       <section id="personal" class="tab-content">
         <div class="personal-layout">
 
@@ -94,7 +95,6 @@
               <button id="btn-nuevo-personal" class="btn-primary btn-sm hidden">+ Agregar Personal</button>
             </div>
 
-            <!-- Barra de Filtros y Buscador -->
             <div class="filter-bar">
               <select id="filtro-pvc" class="filter-select" title="Filtrar por Puesto o Sede">
                 <option value="">Mostrar todos (Todos los puestos)</option>
@@ -135,7 +135,6 @@
           <!-- COLUMNA DERECHA: Mapa arriba + Estadísticas abajo -->
           <div class="col-right">
 
-            <!-- Superior Derecha: Mapa Interactivo RNTAM -->
             <div class="panel-card map-card">
               <div class="map-header">
                 <div>
@@ -151,7 +150,6 @@
               <div id="mapa-rntam"></div>
             </div>
 
-            <!-- Inferior Derecha: Panel Estadístico Completo -->
             <div class="panel-card stats-panel">
               <h3 class="stats-section-title">Resumen de Personal</h3>
               <div class="kpi-grid">
@@ -175,7 +173,6 @@
 
               <h3 class="stats-section-title">Habilidades de Conducción y Operación</h3>
               <div class="skills-stats-primary">
-                <!-- Operadores de Carro -->
                 <div class="skill-stat-card">
                   <div class="skill-stat-head">
                     <strong>Operadores de Carro</strong>
@@ -189,7 +186,6 @@
                   </div>
                 </div>
 
-                <!-- Operadores de Moto -->
                 <div class="skill-stat-card">
                   <div class="skill-stat-head">
                     <strong>Operadores de Moto</strong>
@@ -204,7 +200,6 @@
                 </div>
               </div>
 
-              <!-- Otras habilidades (Carguero, Peque-peque, Fuera de borda) -->
               <div class="skills-stats-secondary">
                 <div class="skill-stat-card compact">
                   <div class="skill-stat-head">
@@ -251,14 +246,86 @@
         </div>
       </section>
 
-      <!-- Pestaña 4: Mapas y Visores -->
+      <!-- Pestaña 4: Calendario del Personal y Gestión Operativa -->
+      <section id="calendario" class="tab-content">
+        <div class="cal-layout">
+
+          <!-- COLUMNA IZQUIERDA (28%): Agenda Cronológica / Próximos Eventos -->
+          <aside class="panel-card agenda-panel">
+            <div class="agenda-header">
+              <div>
+                <h2>Próximos Eventos</h2>
+                <small id="agenda-subtitulo" class="filter-label">Cronología operativa</small>
+              </div>
+              <button id="btn-nuevo-evento" class="btn-primary btn-sm hidden">+ Registrar</button>
+            </div>
+
+            <!-- Filtros rápidos por categoría -->
+            <div class="agenda-filters" id="agenda-filtros">
+              <button class="chip-filter active" data-cat="todos">Todos</button>
+              <button class="chip-filter" data-cat="os">OS</button>
+              <button class="chip-filter" data-cat="cumpleanos">Cumpleaños</button>
+              <button class="chip-filter" data-cat="tarea">Tareas</button>
+              <button class="chip-filter" data-cat="feriado">Feriados</button>
+            </div>
+
+            <div id="agenda-lista" class="agenda-list"></div>
+          </aside>
+
+          <!-- COLUMNA DERECHA (72%): Calendario Interactivo con Zoom Semántico -->
+          <div class="panel-card cal-main-panel" id="cal-zoom-surface">
+            <div class="cal-toolbar">
+              <div class="cal-nav-group">
+                <button id="btn-cal-prev" class="btn-secondary" title="Anterior">&larr;</button>
+                <h2 id="cal-titulo-periodo" class="cal-period-title">Diciembre 2026</h2>
+                <button id="btn-cal-next" class="btn-secondary" title="Siguiente">&rarr;</button>
+                <button id="btn-cal-hoy" class="btn-secondary">Hoy</button>
+              </div>
+
+              <div class="cal-legend-inline">
+                <span class="legend-item"><i class="dot dot-os"></i>OS / Entregable</span>
+                <span class="legend-item"><i class="dot dot-cumple"></i>Cumpleaños</span>
+                <span class="legend-item"><i class="dot dot-tarea"></i>Delegación</span>
+                <span class="legend-item"><i class="dot dot-feriado"></i>Feriado</span>
+              </div>
+
+              <button id="btn-cal-zoom" class="btn-zoom" title="Alternar vista Mensual / Anual (también Ctrl + Rueda)">
+                Vista Anual (Zoom Out)
+              </button>
+            </div>
+
+            <!-- Vista 1: Cuadrícula Mensual (Zoom In) -->
+            <div id="cal-vista-mes" class="cal-view-container">
+              <div class="cal-weekdays">
+                <span>Lun</span>
+                <span>Mar</span>
+                <span>Mié</span>
+                <span>Jue</span>
+                <span>Vie</span>
+                <span>Sáb</span>
+                <span>Dom</span>
+              </div>
+              <div id="cal-grid-mes" class="cal-month-grid"></div>
+            </div>
+
+            <!-- Vista 2: Cuadrícula Anual 12 Meses (Zoom Out) -->
+            <div id="cal-vista-anio" class="cal-view-container hidden">
+              <p class="zoom-hint">Vista panorámica anual — Haz clic en cualquier mes o usa Ctrl + Rueda arriba para acercar</p>
+              <div id="cal-grid-anio" class="cal-year-grid"></div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Pestaña 5: Mapas y Visores -->
       <section id="mapas" class="tab-content">
         <h2>Mapas y Visores</h2>
         <p class="subtitle">Aquí incrustaremos los mapas interactivos, rutas y capas geográficas.</p>
         <div class="placeholder-box">Espacio reservado para visor cartográfico</div>
       </section>
 
-      <!-- Pestaña 5: Registrar Documentos (Solo Admin) -->
+      <!-- Pestaña 6: Registrar Documentos (Solo Admin) -->
       <section id="registrar" class="tab-content">
         <h2>Registrar Documento</h2>
         <p class="subtitle">Los registros se guardan automáticamente en la nube para todo el equipo.</p>
@@ -278,7 +345,6 @@
     <div class="modal-card modal-perfil-card">
       <button id="btn-cerrar-perfil" class="modal-close modal-close-float" title="Cerrar">&times;</button>
       <div class="detail-split">
-        <!-- Izquierda: Especificaciones del trabajador -->
         <div class="detail-info">
           <img id="det-foto" class="detail-avatar" src="" alt="Foto del personal">
           <h3 id="det-nombre">-</h3>
@@ -301,7 +367,6 @@
           </div>
         </div>
 
-        <!-- Derecha: Gráfico de Radar (Dota 2 Style) -->
         <div class="detail-radar">
           <h4>Matriz de Habilidades</h4>
           <div class="radar-wrapper">
@@ -437,6 +502,112 @@
           <button type="submit" class="btn-primary">Guardar Cambios</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 3: REGISTRAR EVENTO / ORDEN DE SERVICIO (SOLO ADMIN) -->
+  <div id="modal-nuevo-evento" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card">
+      <div class="modal-header">
+        <h3>Registrar en Calendario</h3>
+        <button id="btn-cerrar-evento" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-nuevo-evento" class="form">
+        <label class="field-label">Categoría</label>
+        <select id="ev-categoria" required>
+          <option value="os">Orden de Servicio (OS) – Cálculo de Entregables</option>
+          <option value="tarea">Nota / Delegación de Funciones</option>
+          <option value="feriado">Día Feriado / No Laborable</option>
+          <option value="cumpleanos">Cumpleaños (Recurrente Anual)</option>
+        </select>
+
+        <!-- Bloque para Cumpleaños / Feriado / Delegación de Funciones -->
+        <div id="bloque-evento-simple" class="hidden">
+          <label id="lbl-ev-titulo" class="field-label">Título / Descripción</label>
+          <input type="text" id="ev-titulo" placeholder="Ej. Patrullaje conjunto sector Malinowski">
+
+          <div class="form-row-2" style="margin-top: 0.55rem;">
+            <div>
+              <label class="field-label">Fecha</label>
+              <input type="date" id="ev-fecha">
+            </div>
+            <div id="grupo-ev-responsable">
+              <label class="field-label">Persona Responsable</label>
+              <input type="text" id="ev-responsable" list="datalist-personal-rntam" placeholder="Seleccionar o escribir...">
+            </div>
+          </div>
+
+          <div id="grupo-ev-anual" class="checkbox-row hidden">
+            <input type="checkbox" id="ev-es-anual">
+            <label for="ev-es-anual">Repetir automáticamente todos los años</label>
+          </div>
+
+          <div style="margin-top: 0.55rem;">
+            <label class="field-label">Notas adicionales (opcional)</label>
+            <input type="text" id="ev-descripcion" placeholder="Detalles, punto de encuentro o referencias...">
+          </div>
+        </div>
+
+        <!-- Bloque especial para Órdenes de Servicio (OS) -->
+        <div id="bloque-evento-os">
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Código / Nombre de OS</label>
+              <input type="text" id="os-codigo" placeholder="Ej. OS N° 0000816-2026">
+            </div>
+            <div>
+              <label class="field-label">Proveedor / Responsable</label>
+              <input type="text" id="os-responsable" list="datalist-personal-rntam" placeholder="Nombre del proveedor">
+            </div>
+          </div>
+
+          <div class="form-row-2" style="margin-top: 0.55rem;">
+            <div>
+              <label class="field-label">Fecha de Emisión (Día 0)</label>
+              <input type="date" id="os-fecha-emision">
+            </div>
+            <div>
+              <label class="field-label">Cómputo de plazos</label>
+              <select id="os-modo-plazo">
+                <option value="secuencial">Secuencial (tras entregable anterior)</option>
+                <option value="acumulado">Acumulado (desde Fecha de Emisión)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="os-entregables-box">
+            <div class="os-entregables-head">
+              <span>Entregables (Día 1 = Emisión + 1 día calendario)</span>
+              <button type="button" id="btn-add-entregable" class="btn-secondary">+ Entregable</button>
+            </div>
+            <div id="os-entregables-lista" class="os-entregables-list"></div>
+          </div>
+        </div>
+
+        <datalist id="datalist-personal-rntam"></datalist>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancelar-evento" class="btn-secondary">Cancelar</button>
+          <button type="submit" class="btn-primary">Guardar en Calendario</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 4: DETALLE DEL EVENTO SELECCIONADO -->
+  <div id="modal-detalle-evento" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span id="det-ev-badge" class="cat-badge">Categoría</span>
+        <button id="btn-cerrar-det-evento" class="modal-close">&times;</button>
+      </div>
+      <h3 id="det-ev-titulo" style="color: #1b4332; margin-bottom: 0.5rem;">-</h3>
+      <ul class="detail-specs" id="det-ev-lista"></ul>
+      <div class="modal-actions">
+        <button type="button" id="btn-eliminar-evento" class="btn-delete hidden">Eliminar registro</button>
+        <button type="button" id="btn-ok-det-evento" class="btn-secondary">Cerrar</button>
+      </div>
     </div>
   </div>
 
