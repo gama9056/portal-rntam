@@ -45,7 +45,10 @@
         <button class="nav-btn" data-tab="personal">Personal</button>
         <button class="nav-btn" data-tab="calendario">Calendario</button>
         <button class="nav-btn" data-tab="dron360">Dron 360°</button>
-        <button class="nav-btn" data-tab="mapas">Mapas y Visores</button>
+        <button class="nav-btn" data-tab="mapas">Mapas</button>
+        <button class="nav-btn" data-tab="visores">Visores</button>
+        <button class="nav-btn" data-tab="fondos">Fondos</button>
+        <button class="nav-btn" data-tab="organigrama">Organigrama</button>
         <button id="btn-logout" class="nav-btn logout-btn">Salir</button>
       </nav>
     </header>
@@ -422,11 +425,322 @@
         </div>
       </section>
 
-      <!-- Pestaña 6: Mapas y Visores -->
+      <!-- Pestaña 6: Mapas (catálogo desde Google Drive) -->
       <section id="mapas" class="tab-content">
-        <h2>Mapas y Visores</h2>
-        <p class="subtitle">Aquí incrustaremos los mapas interactivos, rutas y capas geográficas.</p>
-        <div class="placeholder-box">Espacio reservado para visor cartográfico</div>
+        <div class="mapa-layout">
+
+          <!-- COLUMNA IZQUIERDA (28%): Catálogo y filtros -->
+          <aside class="panel-card mapa-list-panel">
+            <div class="agenda-header">
+              <div>
+                <h2>Catálogo de Mapas</h2>
+                <small id="mapa-contador" class="filter-label">0 mapas registrados</small>
+              </div>
+              <button id="btn-nuevo-mapa" class="btn-primary btn-sm hidden">+ Agregar mapa</button>
+            </div>
+
+            <div class="mapa-filters-row">
+              <select id="filtro-mapa-categoria" class="filter-select mapa-filter-select" title="Filtrar por categoría">
+                <option value="">Todas las categorías</option>
+              </select>
+              <select id="filtro-mapa-anio" class="filter-select mapa-filter-select" title="Filtrar por año">
+                <option value="">Todos los años</option>
+              </select>
+            </div>
+
+            <select id="filtro-mapa-sector" class="filter-select mapa-filter-select" title="Filtrar por sector o zona">
+              <option value="">Todos los sectores / zonas</option>
+              <option value="Toda la Reserva">Toda la Reserva (RNTAM)</option>
+              <option value="Sede Central">Sede Administrativa RNTAM</option>
+              <option value="Base Temporal Fátima">Base Temporal Fátima</option>
+              <option value="Huisene">PVC Huisene</option>
+              <option value="Briolo">PVC Briolo</option>
+              <option value="Sandoval">PVC Sandoval</option>
+              <option value="Jorge Chávez">PVC Jorge Chávez</option>
+              <option value="La Torre">PVC La Torre</option>
+              <option value="Malinowski">PVC Malinowski</option>
+              <option value="Yarinal">PVC Yarinal</option>
+              <option value="Azul">PVC Azul</option>
+              <option value="Otorongo">PVC Otorongo</option>
+            </select>
+
+            <div class="agenda-filters" id="filtro-mapa-formato">
+              <button class="chip-filter active" data-formato="todos">Todos</button>
+              <button class="chip-filter" data-formato="PDF">PDF</button>
+              <button class="chip-filter" data-formato="Imagen">Imagen</button>
+            </div>
+
+            <input
+              type="text"
+              id="buscador-mapa"
+              class="search-compact"
+              placeholder="Buscar por título, descripción, autor o fuente..."
+            >
+
+            <div id="mapa-lista" class="mapa-list"></div>
+          </aside>
+
+          <!-- COLUMNA DERECHA (72%): Visor ampliado -->
+          <div class="panel-card mapa-viewer-panel">
+            <div class="mapa-viewer-header">
+              <div>
+                <h2 id="mapa-visor-titulo">Selecciona un mapa</h2>
+                <div id="mapa-visor-meta" class="mapa-visor-meta">
+                  <span>Elige un mapa del catálogo izquierdo para visualizarlo aquí</span>
+                </div>
+              </div>
+              <div class="mapa-viewer-actions">
+                <button id="btn-mapa-pantalla" class="btn-secondary hidden" title="Ver en pantalla completa">Pantalla completa</button>
+                <a id="btn-mapa-abrir" href="#" target="_blank" rel="noopener noreferrer" class="doc-link hidden">Abrir en Drive</a>
+                <a id="btn-mapa-descargar" href="#" target="_blank" rel="noopener noreferrer" class="doc-link hidden">Descargar</a>
+                <button id="btn-editar-mapa" class="btn-edit hidden">Editar</button>
+                <button id="btn-eliminar-mapa" class="btn-delete hidden">Eliminar</button>
+              </div>
+            </div>
+
+            <div id="mapa-stage" class="mapa-stage">
+              <div id="mapa-empty-state" class="mapa-empty-state">
+                <strong>Visor de Mapas RNTAM</strong>
+                <p>Los archivos se alojan en <b>Google Drive</b>. Los PDF se muestran con el visor de Drive; las imágenes con zoom (rueda del ratón) y arrastre.</p>
+              </div>
+
+              <iframe
+                id="mapa-iframe"
+                class="mapa-iframe hidden"
+                title="Vista previa del mapa"
+                src="about:blank"
+                allow="fullscreen"
+                allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+
+              <div id="mapa-img-viewport" class="mapa-img-viewport hidden">
+                <img id="mapa-img" alt="Vista del mapa seleccionado" draggable="false">
+              </div>
+
+              <div id="mapa-zoom-controls" class="mapa-zoom-controls hidden">
+                <button type="button" id="btn-zoom-menos" class="btn-secondary" title="Alejar">&minus;</button>
+                <span id="mapa-zoom-nivel" class="mapa-zoom-nivel">100%</span>
+                <button type="button" id="btn-zoom-mas" class="btn-secondary" title="Acercar">+</button>
+                <button type="button" id="btn-zoom-ajustar" class="btn-secondary" title="Ajustar a la pantalla">Ajustar</button>
+              </div>
+
+              <div id="mapa-aviso" class="mapa-aviso hidden"></div>
+            </div>
+
+            <div id="mapa-visor-notas" class="mapa-visor-notas hidden"></div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Pestaña 7: Visores SIG (reservado / en desarrollo) -->
+      <section id="visores" class="tab-content">
+        <div class="visores-wrap">
+          <div class="panel-card visores-card">
+            <span class="visores-estado">EN DESARROLLO</span>
+            <h2>Visores SIG</h2>
+            <p class="subtitle">Este espacio alojará próximamente un visor geográfico interactivo independiente.</p>
+            <ul class="visores-lista">
+              <li>Capas temáticas (límites, zonificación, hidrografía, PVC).</li>
+              <li>Rutas de patrullaje y puntos de monitoreo.</li>
+              <li>Integración con servicios WMS / GeoJSON y visores externos.</li>
+            </ul>
+            <!-- Contenedor reservado: el futuro visor se montará aquí -->
+            <div id="visor-sig-root" class="hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pestaña 8: Control de Fondos y Presupuesto -->
+      <section id="fondos" class="tab-content">
+        <div class="fondos-wrap">
+
+          <!-- Cabecera y acciones -->
+          <div class="fondos-topbar">
+            <div>
+              <h2>Control de Fondos y Presupuesto</h2>
+              <small class="filter-label">Fuentes vigentes (activas y agotadas). Las fuentes cerradas no suman en los indicadores.</small>
+            </div>
+            <div class="fondos-actions">
+              <button id="btn-nueva-fuente" class="btn-secondary hidden">+ Nueva Fuente de Fondo</button>
+              <button id="btn-nuevo-gasto" class="btn-primary btn-sm hidden">+ Registrar Gasto</button>
+              <button id="btn-exportar-csv" class="btn-secondary" title="Descarga los gastos filtrados en CSV (Excel)">Exportar CSV</button>
+              <button id="btn-imprimir-fondos" class="btn-secondary" title="Resumen listo para imprimir o guardar como PDF">Imprimir resumen</button>
+            </div>
+          </div>
+
+          <!-- KPIs -->
+          <div class="fondos-kpis">
+            <div class="kpi-box fondos-kpi">
+              <span>Presupuesto asignado</span>
+              <strong id="kpi-fondos-asignado">S/ 0.00</strong>
+              <small id="kpi-fondos-nfuentes">0 fuentes vigentes</small>
+            </div>
+            <div class="kpi-box fondos-kpi">
+              <span>Total ejecutado</span>
+              <strong id="kpi-fondos-ejecutado">S/ 0.00</strong>
+              <small id="kpi-fondos-pct">0% de ejecución</small>
+            </div>
+            <div class="kpi-box fondos-kpi kpi-saldo">
+              <span>Saldo disponible</span>
+              <strong id="kpi-fondos-saldo">S/ 0.00</strong>
+              <small>Asignado − ejecutado</small>
+            </div>
+            <div class="kpi-box fondos-kpi kpi-alerta" id="kpi-fondos-alerta-box" title="Clic para ver solo los pendientes">
+              <span>Pendientes de sustento</span>
+              <strong id="kpi-fondos-pendientes">0</strong>
+              <small id="kpi-fondos-pendientes-monto">S/ 0.00 sin rendir</small>
+            </div>
+          </div>
+
+          <div class="fondos-layout">
+            <!-- COLUMNA IZQUIERDA: Fuentes de fondo -->
+            <aside class="panel-card fondos-fuentes-panel">
+              <div class="agenda-header">
+                <div>
+                  <h2>Fuentes de fondo</h2>
+                  <small id="fondos-fuentes-sub" class="filter-label">Clic en una fuente para filtrar sus gastos</small>
+                </div>
+              </div>
+              <div id="fondos-fuentes-lista" class="fondos-fuentes-lista"></div>
+            </aside>
+
+            <!-- COLUMNA DERECHA: Analítica + Historial -->
+            <div class="fondos-main">
+              <div class="fondos-charts">
+                <div class="panel-card fondos-chart-card">
+                  <h3 class="stats-section-title">¿En qué se gastó? (por categoría)</h3>
+                  <div class="fondos-chart-body">
+                    <div class="fondos-chart-canvas"><canvas id="chart-fondos-categoria"></canvas></div>
+                    <ul id="fondos-desglose-categoria" class="fondos-desglose"></ul>
+                  </div>
+                </div>
+                <div class="panel-card fondos-chart-card">
+                  <h3 class="stats-section-title">Ejecución por fuente</h3>
+                  <div class="fondos-chart-canvas fondos-chart-wide"><canvas id="chart-fondos-fuente"></canvas></div>
+                </div>
+              </div>
+
+              <div class="panel-card fondos-tabla-panel">
+                <div class="fondos-tabla-header">
+                  <h3 class="stats-section-title">Historial de gastos</h3>
+                  <small id="fondos-tabla-resumen" class="filter-label">0 movimientos</small>
+                </div>
+
+                <div class="fondos-filtros">
+                  <select id="filtro-fondo-fuente" class="filter-select" title="Fuente">
+                    <option value="">Todas las fuentes</option>
+                  </select>
+                  <select id="filtro-fondo-categoria" class="filter-select" title="Categoría">
+                    <option value="">Todas las categorías</option>
+                  </select>
+                  <select id="filtro-fondo-estado" class="filter-select" title="Estado de rendición">
+                    <option value="">Todos los estados</option>
+                    <option value="Rendido">Rendido</option>
+                    <option value="Pendiente de sustento">Pendiente de sustento</option>
+                  </select>
+                  <label class="fondos-fecha-filtro">Desde <input type="date" id="filtro-fondo-desde"></label>
+                  <label class="fondos-fecha-filtro">Hasta <input type="date" id="filtro-fondo-hasta"></label>
+                  <input type="text" id="buscador-fondos" class="search-compact" placeholder="Buscar concepto, beneficiario o N° comprobante...">
+                  <button id="btn-limpiar-filtros-fondos" class="btn-secondary" type="button">Limpiar</button>
+                </div>
+
+                <div class="fondos-tabla-scroll">
+                  <table class="fondos-tabla">
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Fuente</th>
+                        <th>Concepto</th>
+                        <th>Categoría</th>
+                        <th>Beneficiario / Proveedor</th>
+                        <th>Comprobante</th>
+                        <th class="num">Monto</th>
+                        <th>Rendición</th>
+                        <th class="acciones-col"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="fondos-tabla-body"></tbody>
+                    <tfoot>
+                      <tr>
+                        <td colspan="6">Total filtrado</td>
+                        <td class="num" id="fondos-tabla-total">S/ 0.00</td>
+                        <td colspan="2"></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Pestaña 9: Organigrama y Matriz de Roles -->
+      <section id="organigrama" class="tab-content">
+        <div class="org-wrap">
+          <div class="org-topbar">
+            <div>
+              <h2>Organigrama y Matriz de Roles</h2>
+              <small id="org-resumen" class="filter-label">0 puestos</small>
+            </div>
+            <div class="org-vistas agenda-filters" id="org-selector-vista">
+              <button class="chip-filter active" data-vista="arbol">Organigrama</button>
+              <button class="chip-filter" data-vista="matriz">Matriz de procesos</button>
+            </div>
+            <div class="fondos-actions">
+              <input type="text" id="buscador-org" class="search-compact org-buscador" placeholder="Buscar puesto o persona...">
+              <button id="btn-org-procesos" class="btn-secondary hidden">Gestionar procesos</button>
+              <button id="btn-org-nuevo-raiz" class="btn-primary btn-sm hidden">+ Nodo principal</button>
+            </div>
+          </div>
+
+          <div class="org-body">
+            <!-- Vista Árbol -->
+            <div id="org-vista-arbol" class="panel-card org-canvas">
+              <div class="org-leyenda">
+                <span><i class="dot org-dot-jefatura"></i>Jefatura</span>
+                <span><i class="dot org-dot-area"></i>Área / Unidad</span>
+                <span><i class="dot org-dot-puesto"></i>Puesto</span>
+                <span class="org-leyenda-sep">|</span>
+                <span><i class="dot org-dot-ocupado"></i>Ocupado</span>
+                <span><i class="dot org-dot-encargado"></i>Encargado</span>
+                <span><i class="dot org-dot-vacante"></i>Vacante</span>
+              </div>
+              <div id="org-arbol" class="org-arbol"></div>
+            </div>
+
+            <!-- Vista Matriz -->
+            <div id="org-vista-matriz" class="panel-card org-canvas hidden">
+              <p class="subtitle org-matriz-ayuda">
+                <b>R</b> = Responsable de ejecutar · <b>A</b> = Quien aprueba · <b>C</b> = Apoyo.
+                Cada proceso debería tener <b>al menos un R</b> y <b>un solo A</b>.
+              </p>
+              <div class="fondos-tabla-scroll">
+                <table class="fondos-tabla org-matriz">
+                  <thead>
+                    <tr>
+                      <th>Proceso</th>
+                      <th>R · Ejecuta</th>
+                      <th>A · Aprueba</th>
+                      <th>C · Apoyo</th>
+                      <th>Diagnóstico</th>
+                    </tr>
+                  </thead>
+                  <tbody id="org-matriz-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Panel lateral (Drawer) de detalle del puesto -->
+            <aside id="org-drawer" class="panel-card org-drawer hidden">
+              <button id="btn-org-cerrar-drawer" class="modal-close org-drawer-close" title="Cerrar">&times;</button>
+              <div id="org-drawer-contenido"></div>
+            </aside>
+          </div>
+        </div>
       </section>
     </main>
   </div>
@@ -825,6 +1139,343 @@
           <button type="submit" id="btn-submit-dron" class="btn-primary">Guardar vista 360°</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 6: AGREGAR / EDITAR MAPA (SOLO ADMIN) -->
+  <div id="modal-mapa" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card">
+      <div class="modal-header">
+        <h3 id="modal-mapa-titulo">Agregar Nuevo Mapa</h3>
+        <button id="btn-cerrar-mapa" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-mapa" class="form">
+        <input type="hidden" id="mapa-id">
+
+        <div>
+          <label class="field-label">Enlace compartido de Google Drive</label>
+          <input type="text" id="mapa-enlace" placeholder="https://drive.google.com/file/d/.../view?usp=sharing" required>
+          <small id="mapa-enlace-ayuda" class="mapa-embed-ayuda">El archivo debe estar compartido como "Cualquier persona con el enlace".</small>
+          <div id="mapa-preview-mini" class="mapa-preview-mini hidden">
+            <iframe id="mapa-preview-mini-iframe" title="Vista previa rápida" src="about:blank"></iframe>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">Título del mapa</label>
+          <input type="text" id="mapa-titulo" placeholder="Ej. Mapa de zonificación RNTAM 2026" required>
+        </div>
+
+        <div>
+          <label class="field-label">Descripción (opcional)</label>
+          <input type="text" id="mapa-descripcion" placeholder="Contenido, escala, sistema de referencia...">
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Categoría</label>
+            <input type="text" id="mapa-categoria" list="datalist-categorias-mapa" placeholder="Elige o escribe una nueva" required>
+            <datalist id="datalist-categorias-mapa"></datalist>
+          </div>
+          <div>
+            <label class="field-label">Sector / Zona</label>
+            <select id="mapa-sector" required>
+              <option value="Toda la Reserva">Toda la Reserva (RNTAM)</option>
+              <option value="Sede Central">Sede Administrativa RNTAM</option>
+              <option value="Base Temporal Fátima">Base Temporal Fátima</option>
+              <option value="Huisene">PVC Huisene</option>
+              <option value="Briolo">PVC Briolo</option>
+              <option value="Sandoval">PVC Sandoval</option>
+              <option value="Jorge Chávez">PVC Jorge Chávez</option>
+              <option value="La Torre">PVC La Torre</option>
+              <option value="Malinowski">PVC Malinowski</option>
+              <option value="Yarinal">PVC Yarinal</option>
+              <option value="Azul">PVC Azul</option>
+              <option value="Otorongo">PVC Otorongo</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Fecha del mapa</label>
+            <input type="date" id="mapa-fecha" required>
+          </div>
+          <div>
+            <label class="field-label">Formato</label>
+            <select id="mapa-formato" required>
+              <option value="PDF">PDF (visor de Drive)</option>
+              <option value="Imagen">Imagen JPG / PNG (con zoom)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Autor / Elaborado por (opcional)</label>
+            <input type="text" id="mapa-autor" list="datalist-personal-rntam" placeholder="Ej. Área de Monitoreo y SIG">
+          </div>
+          <div>
+            <label class="field-label">Fuente (opcional)</label>
+            <input type="text" id="mapa-fuente" placeholder="Ej. SERNANP, IGN, MINAM, elaboración propia">
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancelar-mapa" class="btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-submit-mapa" class="btn-primary">Guardar mapa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 7: NUEVA / EDITAR FUENTE DE FONDO (SOLO ADMIN) -->
+  <div id="modal-fuente" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-fuente-titulo">Nueva Fuente de Fondo</h3>
+        <button id="btn-cerrar-fuente" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-fuente" class="form">
+        <input type="hidden" id="fuente-id">
+
+        <div>
+          <label class="field-label">Nombre de la fuente / bolsón</label>
+          <input type="text" id="fuente-nombre" list="datalist-nombres-fuente" placeholder="Ej. Caja Chica, Presupuesto Ordinario..." required>
+          <datalist id="datalist-nombres-fuente">
+            <option value="Caja Chica">
+            <option value="Presupuesto Ordinario">
+            <option value="Proyecto RNTAM">
+            <option value="Donación / Cooperación">
+            <option value="Recursos Directamente Recaudados">
+          </datalist>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Monto asignado (S/)</label>
+            <input type="number" id="fuente-monto" min="0" step="0.01" placeholder="0.00" required>
+          </div>
+          <div>
+            <label class="field-label">Fecha de asignación</label>
+            <input type="date" id="fuente-fecha" required>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Código presupuestal (opcional)</label>
+            <input type="text" id="fuente-codigo" placeholder="Ej. Meta 0045 / Específica 2.3.1">
+          </div>
+          <div>
+            <label class="field-label">Estado</label>
+            <select id="fuente-estado" required>
+              <option value="Activo">Activo</option>
+              <option value="Agotado">Agotado</option>
+              <option value="Cerrado">Cerrado</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">Descripción (opcional)</label>
+          <input type="text" id="fuente-descripcion" placeholder="Finalidad, documento de asignación, responsable...">
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-eliminar-fuente" class="btn-delete hidden">Eliminar fuente</button>
+          <button type="button" id="btn-cancelar-fuente" class="btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-submit-fuente" class="btn-primary">Guardar fuente</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 8: REGISTRAR / EDITAR GASTO (SOLO ADMIN) -->
+  <div id="modal-gasto" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card">
+      <div class="modal-header">
+        <h3 id="modal-gasto-titulo">Registrar Gasto</h3>
+        <button id="btn-cerrar-gasto" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-gasto" class="form">
+        <input type="hidden" id="gasto-id">
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Fuente de fondo</label>
+            <select id="gasto-fuente" required></select>
+            <small id="gasto-saldo-ayuda" class="mapa-embed-ayuda">Saldo disponible: -</small>
+          </div>
+          <div>
+            <label class="field-label">Monto (S/)</label>
+            <input type="number" id="gasto-monto" min="0.01" step="0.01" placeholder="0.00" required>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">Concepto</label>
+          <input type="text" id="gasto-concepto" placeholder="Ej. Compra de combustible para patrullaje fluvial" required>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Fecha</label>
+            <input type="date" id="gasto-fecha" required>
+          </div>
+          <div>
+            <label class="field-label">Categoría del gasto</label>
+            <select id="gasto-categoria" required></select>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">Beneficiario / Proveedor</label>
+          <input type="text" id="gasto-beneficiario" list="datalist-personal-rntam" placeholder="Nombre o razón social">
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Tipo de comprobante</label>
+            <select id="gasto-comprobante" required>
+              <option value="Boleta">Boleta</option>
+              <option value="Factura">Factura</option>
+              <option value="Recibo por Honorarios">Recibo por Honorarios</option>
+              <option value="Declaración Jurada">Declaración Jurada</option>
+              <option value="Sin sustento">Sin sustento</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">N° de comprobante</label>
+            <input type="text" id="gasto-numero" placeholder="Ej. B001-000123">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Estado de rendición</label>
+            <select id="gasto-estado" required>
+              <option value="Rendido">Rendido</option>
+              <option value="Pendiente de sustento">Pendiente de sustento</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Observaciones (opcional)</label>
+            <input type="text" id="gasto-observaciones" placeholder="Detalle adicional">
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancelar-gasto" class="btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-submit-gasto" class="btn-primary">Guardar gasto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 9: AGREGAR / EDITAR NODO DEL ORGANIGRAMA (SOLO ADMIN) -->
+  <div id="modal-org-nodo" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card">
+      <div class="modal-header">
+        <h3 id="modal-org-nodo-titulo">Agregar puesto</h3>
+        <button id="btn-cerrar-org-nodo" class="modal-close">&times;</button>
+      </div>
+
+      <form id="form-org-nodo" class="form">
+        <input type="hidden" id="org-nodo-id">
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Tipo de nodo</label>
+            <select id="org-nodo-tipo" required>
+              <option value="jefatura">Jefatura / Coordinación</option>
+              <option value="area">Área / Unidad operativa</option>
+              <option value="puesto">Puesto</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Depende de (superior)</label>
+            <select id="org-nodo-parent"></select>
+          </div>
+        </div>
+
+        <div>
+          <label id="org-nodo-nombre-label" class="field-label">Cargo / Nombre del área</label>
+          <input type="text" id="org-nodo-nombre" placeholder="Ej. Especialista en Monitoreo y SIG" required>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Persona asignada</label>
+            <input type="text" id="org-nodo-persona" list="datalist-personal-rntam" placeholder="Vacío si está vacante">
+          </div>
+          <div>
+            <label class="field-label">Estado del puesto</label>
+            <select id="org-nodo-estado">
+              <option value="Ocupado">Ocupado</option>
+              <option value="Encargado">Encargado (temporal)</option>
+              <option value="Vacante">Vacante</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Correo (opcional)</label>
+            <input type="email" id="org-nodo-correo" placeholder="nombre@sernanp.gob.pe">
+          </div>
+          <div>
+            <label class="field-label">Teléfono (opcional)</label>
+            <input type="text" id="org-nodo-telefono" placeholder="9XX XXX XXX">
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">Modalidad</label>
+          <select id="org-nodo-modalidad">
+            <option value="">Sin especificar</option>
+            <option value="Planta">Planta</option>
+            <option value="Locador">Locador</option>
+            <option value="Apoyo">Apoyo</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="field-label">Funciones exclusivas (una por línea — lo que SOLO este puesto debe hacer)</label>
+          <textarea id="org-nodo-funciones" rows="4" placeholder="Elaborar y actualizar la cartografía oficial&#10;Consolidar reportes de patrullaje mensuales"></textarea>
+        </div>
+
+        <div>
+          <label class="field-label">Participación en procesos (R ejecuta · A aprueba · C apoyo)</label>
+          <div id="org-nodo-procesos" class="org-procesos-form"></div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancelar-org-nodo" class="btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-submit-org-nodo" class="btn-primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTANA EMERGENTE 10: GESTIONAR PROCESOS DE LA OFICINA (SOLO ADMIN) -->
+  <div id="modal-org-procesos" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Procesos de la oficina</h3>
+        <button id="btn-cerrar-org-procesos" class="modal-close">&times;</button>
+      </div>
+      <form id="form-org-proceso" class="org-proceso-nuevo">
+        <input type="text" id="org-proceso-nombre" placeholder="Nuevo proceso, ej. Rendición de fondos" required>
+        <button type="submit" class="btn-primary btn-sm">+ Agregar</button>
+      </form>
+      <ul id="org-procesos-lista" class="org-procesos-lista"></ul>
+      <div class="modal-actions">
+        <button type="button" id="btn-ok-org-procesos" class="btn-secondary">Cerrar</button>
+      </div>
     </div>
   </div>
 
