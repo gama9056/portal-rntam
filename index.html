@@ -84,58 +84,140 @@
       </div>
     </header>
 
-    <main id="main-container" class="container">
+    <main id="main-container" class="container wide-mode">
       <!-- Pestaña 1: Inicio -->
       <section id="inicio" class="tab-content active">
-        <h2>Panel Principal</h2>
-        <p class="subtitle">
-          Bienvenido, <span id="user-email"></span>
-          <span id="user-role" class="role-badge"></span>
-        </p>
-        <div class="cards">
-          <div class="card">
-            <h3>Documentos registrados</h3>
-            <p id="metric-docs" class="metric">0</p>
+        <div class="inicio-wrap">
+          <div class="inicio-header">
+            <div>
+              <h2 id="inicio-saludo">Bienvenido</h2>
+              <p class="subtitle inicio-subtitulo">
+                <span id="user-role" class="role-badge"></span>
+                <span id="user-email" class="inicio-email"></span>
+                <span class="inicio-sep">·</span>
+                <span id="inicio-fecha"></span>
+              </p>
+            </div>
+            <button id="btn-gestionar-usuarios" class="btn-secondary hidden" type="button">Usuarios y roles</button>
           </div>
-          <div class="card">
-            <h3>Puestos y sedes</h3>
-            <p class="metric">11</p>
-          </div>
-          <div class="card">
-            <h3>Base de datos</h3>
-            <p class="metric ok">Conectada</p>
+
+          <div class="inicio-grid">
+            <!-- IZQUIERDA: Notas informativas -->
+            <aside class="panel-card inicio-col">
+              <div class="inicio-col-header">
+                <h3>Notas informativas</h3>
+                <button id="btn-nueva-noticia" class="btn-primary btn-sm hidden" type="button">+ Nota</button>
+              </div>
+              <div id="inicio-noticias-lista" class="inicio-scroll inicio-noticias"></div>
+            </aside>
+
+            <!-- CENTRO: Galería (arriba) + Resumen y alertas (abajo) -->
+            <div class="inicio-centro">
+              <div class="panel-card inicio-galeria" id="inicio-galeria">
+                <div id="inicio-galeria-slides" class="inicio-galeria-slides"></div>
+                <div id="inicio-galeria-vacia" class="inicio-galeria-vacia">
+                  <strong>Galería fotográfica RNTAM</strong>
+                  <span>Aún no hay fotos. Agrega imágenes desde Google Drive.</span>
+                </div>
+                <div id="inicio-galeria-pie" class="inicio-galeria-pie hidden"></div>
+                <button id="btn-galeria-prev" class="inicio-galeria-nav prev hidden" type="button" aria-label="Foto anterior">&#8249;</button>
+                <button id="btn-galeria-next" class="inicio-galeria-nav next hidden" type="button" aria-label="Foto siguiente">&#8250;</button>
+                <div id="inicio-galeria-dots" class="inicio-galeria-dots"></div>
+                <button id="btn-gestionar-galeria" class="inicio-galeria-admin hidden" type="button">Gestionar galería</button>
+              </div>
+
+              <div class="panel-card inicio-resumen">
+                <div class="inicio-resumen-grid">
+                  <div class="inicio-resumen-kpis">
+                    <h3 class="stats-section-title">Resumen del portal</h3>
+                    <div id="inicio-kpis" class="inicio-kpis"></div>
+                  </div>
+                  <div class="inicio-resumen-alertas">
+                    <h3 class="stats-section-title">Requiere atención</h3>
+                    <ul id="inicio-alertas" class="inicio-alertas"></ul>
+                  </div>
+                </div>
+                <span id="metric-docs" class="hidden">0</span>
+              </div>
+            </div>
+
+            <!-- DERECHA: Accesos directos -->
+            <aside class="panel-card inicio-col">
+              <div class="inicio-col-header">
+                <h3>Accesos directos</h3>
+                <button id="btn-nuevo-acceso" class="btn-primary btn-sm hidden" type="button">+ Acceso</button>
+              </div>
+              <div id="inicio-accesos-grid" class="inicio-scroll inicio-accesos"></div>
+            </aside>
           </div>
         </div>
       </section>
 
       <!-- Pestaña 2: Documentos (Con filtros interactivos y botón + Agregar documento) -->
       <section id="documentos" class="tab-content">
-        <div class="panel-card docs-header-card">
-          <div class="docs-header">
-            <div>
-              <h2>Documentos y Reportes</h2>
-              <small id="docs-contador" class="filter-label">Mostrando: 0 documentos</small>
-            </div>
-            <button id="btn-nuevo-doc" class="btn-primary btn-sm hidden">+ Agregar documento</button>
-          </div>
+        <div class="mapa-layout docs-layout">
 
-          <div class="docs-filters-row">
-            <div class="docs-time-chips" id="filtro-doc-tiempo">
+          <!-- COLUMNA IZQUIERDA (28%): Lista y filtros -->
+          <aside class="panel-card mapa-list-panel">
+            <div class="agenda-header">
+              <div>
+                <h2>Documentos y Reportes</h2>
+                <small id="docs-contador" class="filter-label">Mostrando: 0 documentos</small>
+              </div>
+              <button id="btn-nuevo-doc" class="btn-primary btn-sm hidden">+ Agregar documento</button>
+            </div>
+
+            <div class="docs-time-chips agenda-filters" id="filtro-doc-tiempo">
               <button class="chip-filter active" data-tiempo="todos">Todos</button>
               <button class="chip-filter" data-tiempo="semana">Esta semana</button>
               <button class="chip-filter" data-tiempo="mes_actual">Este mes</button>
               <button class="chip-filter" data-tiempo="mes_anterior">Mes anterior</button>
             </div>
 
-            <select id="filtro-doc-tipo" class="filter-select docs-type-select" title="Filtrar por tipo de documento">
+            <select id="filtro-doc-tipo" class="filter-select mapa-filter-select" title="Filtrar por tipo de documento">
               <option value="">Todos los tipos</option>
             </select>
+
+            <input type="text" id="buscador" class="search-compact" placeholder="Buscar por título, tipo, sector o responsable...">
+
+            <ul id="lista-docs" class="mapa-list docs-list"></ul>
+          </aside>
+
+          <!-- COLUMNA DERECHA (72%): Vista previa -->
+          <div class="panel-card mapa-viewer-panel">
+            <div class="mapa-viewer-header">
+              <div>
+                <h2 id="doc-visor-titulo">Selecciona un documento</h2>
+                <div id="doc-visor-meta" class="mapa-visor-meta">
+                  <span>Elige un documento de la lista para verlo aquí</span>
+                </div>
+              </div>
+              <div class="mapa-viewer-actions">
+                <a id="btn-doc-abrir" href="#" target="_blank" rel="noopener noreferrer" class="doc-link hidden">Abrir</a>
+                <a id="btn-doc-descargar" href="#" target="_blank" rel="noopener noreferrer" class="doc-link hidden">Descargar</a>
+                <button id="btn-editar-doc" class="btn-edit hidden" type="button">Editar</button>
+                <button id="btn-eliminar-doc" class="btn-delete hidden" type="button">Eliminar</button>
+              </div>
+            </div>
+
+            <div id="doc-stage" class="mapa-stage">
+              <div id="doc-empty-state" class="mapa-empty-state">
+                <strong>Visor de documentos</strong>
+                <p>Los documentos alojados en <b>Google Drive</b> (PDF, Word, Excel, Docs, Hojas de cálculo o carpetas) se muestran aquí sin salir del portal.</p>
+              </div>
+              <iframe
+                id="doc-iframe"
+                class="mapa-iframe hidden"
+                title="Vista previa del documento"
+                src="about:blank"
+                allow="fullscreen"
+                allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+            </div>
           </div>
 
-          <input type="text" id="buscador" class="search-compact" style="margin-bottom: 0;" placeholder="Buscar por título o tipo de documento...">
         </div>
-
-        <ul id="lista-docs" class="doc-list"></ul>
       </section>
 
       <!-- Pestaña 3: Personal RNTAM -->
@@ -179,12 +261,15 @@
               </select>
             </div>
 
-            <input
-              type="text"
-              id="buscador-personal"
-              class="search-compact"
-              placeholder="Buscar por nombre, apellido, DNI o cargo..."
-            >
+            <div class="personal-search-row">
+              <input
+                type="text"
+                id="buscador-personal"
+                class="search-compact"
+                placeholder="Buscar por nombre, apellido, DNI o cargo..."
+              >
+              <button id="btn-limpiar-filtros-personal" class="btn-secondary" type="button" title="Quitar todos los filtros">Limpiar</button>
+            </div>
 
             <div id="roster-grid" class="roster-grid"></div>
           </div>
@@ -202,6 +287,8 @@
                   <span class="legend-item"><i class="dot dot-pvc"></i>PVC (9)</span>
                   <span class="legend-item"><i class="dot dot-base"></i>Base Temporal</span>
                   <span class="legend-item"><i class="dot dot-sede"></i>Sede Admin.</span>
+                  <span class="legend-item"><i class="swatch swatch-anp"></i>Reserva Nacional</span>
+                  <span class="legend-item"><i class="swatch swatch-za"></i>Zona de Amortiguamiento</span>
                 </div>
               </div>
               <div id="mapa-rntam"></div>
@@ -1321,6 +1408,139 @@
           <button type="submit" id="btn-submit-gasto" class="btn-primary">Guardar gasto</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- VENTANA: NOTA INFORMATIVA (SOLO ADMIN) -->
+  <div id="modal-noticia" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-noticia-titulo">Nueva nota informativa</h3>
+        <button id="btn-cerrar-noticia" class="modal-close" type="button">&times;</button>
+      </div>
+      <form id="form-noticia" class="form">
+        <input type="hidden" id="noticia-id">
+        <div>
+          <label class="field-label">Título</label>
+          <input type="text" id="noticia-titulo" placeholder="Ej. Jornada de limpieza en el PVC Sandoval" required>
+        </div>
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Fecha del evento</label>
+            <input type="date" id="noticia-fecha" required>
+          </div>
+          <div>
+            <label class="field-label">Enlace para "leer más" (opcional)</label>
+            <input type="url" id="noticia-enlace" placeholder="https://...">
+          </div>
+        </div>
+        <div>
+          <label class="field-label">Imagen (enlace de Google Drive o URL de imagen)</label>
+          <input type="text" id="noticia-imagen" data-preview="noticia-imagen-preview" placeholder="https://drive.google.com/file/d/.../view">
+          <img id="noticia-imagen-preview" class="inicio-img-preview hidden" alt="Vista previa">
+        </div>
+        <div>
+          <label class="field-label">Resumen</label>
+          <textarea id="noticia-resumen" rows="4" placeholder="Qué pasó, dónde, quiénes participaron..."></textarea>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-eliminar-noticia" class="btn-delete hidden">Eliminar</button>
+          <button type="button" id="btn-cancelar-noticia" class="btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-submit-noticia" class="btn-primary">Guardar nota</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTANA: ACCESO DIRECTO (SOLO ADMIN) -->
+  <div id="modal-acceso" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-acceso-titulo">Nuevo acceso directo</h3>
+        <button id="btn-cerrar-acceso" class="modal-close" type="button">&times;</button>
+      </div>
+      <form id="form-acceso" class="form">
+        <input type="hidden" id="acceso-id">
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Nombre</label>
+            <input type="text" id="acceso-nombre" placeholder="Ej. SIGA, Correo, SERNANP" required>
+          </div>
+          <div>
+            <label class="field-label">Orden (opcional)</label>
+            <input type="number" id="acceso-orden" step="1" placeholder="0">
+          </div>
+        </div>
+        <div>
+          <label class="field-label">Dirección web (URL)</label>
+          <input type="url" id="acceso-url" placeholder="https://..." required>
+        </div>
+        <div>
+          <label class="field-label">Imagen o logo (opcional — si se deja vacío se usa el ícono de la página)</label>
+          <input type="text" id="acceso-imagen" data-preview="acceso-imagen-preview" placeholder="Enlace de Google Drive o URL de imagen">
+          <img id="acceso-imagen-preview" class="inicio-img-preview icono hidden" alt="Vista previa">
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-eliminar-acceso" class="btn-delete hidden">Eliminar</button>
+          <button type="button" id="btn-cancelar-acceso" class="btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-submit-acceso" class="btn-primary">Guardar acceso</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTANA: GESTIONAR GALERÍA (SOLO ADMIN) -->
+  <div id="modal-galeria" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card">
+      <div class="modal-header">
+        <h3>Galería fotográfica</h3>
+        <button id="btn-cerrar-galeria" class="modal-close" type="button">&times;</button>
+      </div>
+      <form id="form-galeria" class="form inicio-galeria-form">
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Imagen (Google Drive o URL)</label>
+            <input type="text" id="galeria-imagen" data-preview="galeria-imagen-preview" placeholder="https://drive.google.com/file/d/.../view" required>
+          </div>
+          <div>
+            <label class="field-label">Pie de foto (opcional)</label>
+            <input type="text" id="galeria-titulo" placeholder="Ej. Patrullaje fluvial, río Tambopata">
+          </div>
+        </div>
+        <img id="galeria-imagen-preview" class="inicio-img-preview hidden" alt="Vista previa">
+        <div class="modal-actions">
+          <button type="submit" class="btn-primary btn-sm">+ Agregar foto</button>
+        </div>
+      </form>
+      <ul id="galeria-lista" class="inicio-galeria-lista"></ul>
+      <div class="modal-actions">
+        <button type="button" id="btn-ok-galeria" class="btn-secondary">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VENTANA: USUARIOS Y ROLES (SOLO ADMIN) -->
+  <div id="modal-usuarios" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card inicio-usuarios-card">
+      <div class="modal-header">
+        <h3>Usuarios y roles</h3>
+        <button id="btn-cerrar-usuarios" class="modal-close" type="button">&times;</button>
+      </div>
+      <p class="subtitle inicio-usuarios-ayuda">
+        Las cuentas se crean en Supabase (Authentication &rarr; Users &rarr; Add user). Cada cuenta nueva aparece aquí como
+        <b>Lector</b>; completa su nombre y cargo, y cambia el rol si corresponde.
+      </p>
+      <div class="fondos-tabla-scroll">
+        <table class="fondos-tabla inicio-usuarios-tabla">
+          <thead>
+            <tr><th>Correo</th><th>Nombre completo</th><th>Cargo</th><th>Rol</th><th></th></tr>
+          </thead>
+          <tbody id="usuarios-tabla-body"></tbody>
+        </table>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="btn-ok-usuarios" class="btn-secondary">Cerrar</button>
+      </div>
     </div>
   </div>
 

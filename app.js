@@ -158,14 +158,18 @@ async function mostrarPortal(user) {
   loginScreen.classList.add("hidden");
   appScreen.classList.remove("hidden");
   userEmailSpan.textContent = user.email;
+  usuarioActualId = user.id;
 
   const { data: perfil } = await db
     .from("perfiles")
-    .select("rol")
+    .select("rol, nombre_completo, cargo")
     .eq("id", user.id)
     .single();
 
   esAdmin = perfil?.rol === "admin";
+  pintarSaludoInicio(perfil?.nombre_completo, user.email);
+  ["btn-gestionar-usuarios", "btn-nueva-noticia", "btn-nuevo-acceso", "btn-gestionar-galeria"]
+    .forEach(id => document.getElementById(id).classList.toggle("hidden", !esAdmin));
 
   if (esAdmin) {
     btnNuevoDoc.classList.remove("hidden");
@@ -178,7 +182,7 @@ async function mostrarPortal(user) {
     btnNuevoMapa.classList.remove("hidden");
     btnNuevaFuente.classList.remove("hidden");
     btnNuevoGasto.classList.remove("hidden");
-    userRoleSpan.textContent = "Administrador";
+    userRoleSpan.textContent = ETIQUETAS_ROL.admin;
   } else {
     btnNuevoDoc.classList.add("hidden");
     btnNuevoPersonal.classList.add("hidden");
@@ -190,10 +194,11 @@ async function mostrarPortal(user) {
     btnNuevoMapa.classList.add("hidden");
     btnNuevaFuente.classList.add("hidden");
     btnNuevoGasto.classList.add("hidden");
-    userRoleSpan.textContent = "Consulta";
+    userRoleSpan.textContent = ETIQUETAS_ROL.lector;
   }
 
-  await Promise.all([cargarDocumentos(), cargarPersonal(), cargarCalendario(), cargarDron360(), cargarMapas(), cargarFondos()]);
+  await Promise.all([cargarDocumentos(), cargarPersonal(), cargarCalendario(), cargarDron360(), cargarMapas(), cargarFondos(), cargarInicio()]);
+  renderizarResumenInicio();
 }
 
 loginForm.addEventListener("submit", async (e) => {
@@ -218,6 +223,8 @@ document.getElementById("btn-logout").addEventListener("click", async () => {
   esAdmin = false;
   limpiarVisorDron();
   limpiarVisorMapa();
+  limpiarInicio();
+  limpiarVisorDoc();
   loginScreen.classList.remove("hidden");
   appScreen.classList.add("hidden");
 });
@@ -237,7 +244,7 @@ botones.forEach(boton => {
     const tabId = boton.dataset.tab;
     document.getElementById(tabId).classList.add("active");
 
-    if (tabId === "personal" || tabId === "calendario" || tabId === "dron360" || tabId === "mapas" || tabId === "fondos") {
+    if (tabId === "inicio" || tabId === "documentos" || tabId === "personal" || tabId === "calendario" || tabId === "dron360" || tabId === "mapas" || tabId === "fondos") {
       mainContainer.classList.add("wide-mode");
     } else {
       mainContainer.classList.remove("wide-mode");
@@ -267,6 +274,14 @@ botones.forEach(boton => {
 
     if (tabId === "fondos") {
       renderizarFondos();
+    }
+
+    if (tabId === "inicio") {
+      renderizarResumenInicio();
+    }
+
+    if (tabId === "documentos") {
+      cargarVisorDocPendiente();
     }
   });
 });
@@ -372,6 +387,13 @@ async function cargarDocumentos() {
   metricDocs.textContent = documentosCache.length;
   actualizarTiposDocumento();
   renderizarDocs();
+  if (docSeleccionadoId !== null) {
+    if (documentosCache.some(d => d.id === docSeleccionadoId)) {
+      seleccionarDocumento(docSeleccionadoId);
+    } else {
+      limpiarVisorDoc();
+    }
+  }
 }
 
 function escaparAtributo(texto) {
@@ -401,60 +423,190 @@ function renderizarDocs() {
   docsContador.textContent = `Mostrando: ${filtrados.length} ${filtrados.length === 1 ? "documento" : "documentos"}`;
 
   if (filtrados.length === 0) {
-    listaDocs.innerHTML = `<li class="doc-item"><small>No hay documentos que coincidan con los filtros seleccionados.</small></li>`;
+    listaDocs.innerHTML = `<li class="empty-roster">No hay documentos que coincidan con los filtros seleccionados.</li>`;
     return;
   }
 
   filtrados.forEach(doc => {
     const li = document.createElement("li");
-    li.className = "doc-item";
+    const enlace = analizarEnlaceDoc(doc.enlace);
+    li.className = "mapa-item doc-sel-item" +
+      (!enlace ? " sin-enlace" : enlace.externo ? " no-drive" : "") +
+      (doc.id === docSeleccionadoId ? " selected" : "");
+    li.tabIndex = 0;
+    li.dataset.id = doc.id;
 
-    const tipoDoc = normalizarTipoDoc(doc.tipo_documento);
     const fechaPub = obtenerFechaPublicacionDoc(doc);
-    const fechaElab = doc.fecha_elaboracion || "";
-
-    const metaItems = [
-      `<span><strong>Publicado:</strong> ${formatearFechaPeru(fechaPub)}</span>`
-    ];
-    if (fechaElab) {
-      metaItems.push(`<span><strong>Elaborado:</strong> ${formatearFechaPeru(fechaElab)}</span>`);
-    }
-    if (doc.sector) {
-      metaItems.push(`<span><strong>Sector:</strong> ${doc.sector}</span>`);
-    }
-    if (doc.responsable) {
-      metaItems.push(`<span><strong>Responsable:</strong> ${doc.responsable}</span>`);
-    }
-
-    const botonEnlace = doc.enlace
-      ? `<a href="${doc.enlace}" target="_blank" class="doc-link">Abrir documento</a>`
-      : "";
-
-    const botonEditar = esAdmin
-      ? `<button class="btn-edit" data-id="${doc.id}">Editar</button>`
-      : "";
-
-    const botonEliminar = esAdmin
-      ? `<button class="btn-delete" data-id="${doc.id}" data-titulo="${escaparAtributo(doc.titulo)}">Eliminar</button>`
-      : "";
+    const meta = [`<span>Publicado: ${escaparHTML(formatearFechaPeru(fechaPub))}</span>`];
+    if (doc.fecha_elaboracion) meta.push(`<span>Elaborado: ${escaparHTML(formatearFechaPeru(doc.fecha_elaboracion))}</span>`);
+    if (doc.sector) meta.push(`<span>${escaparHTML(doc.sector)}</span>`);
+    if (doc.responsable) meta.push(`<span>${escaparHTML(doc.responsable)}</span>`);
+    if (!enlace) meta.push(`<span>Sin enlace</span>`);
 
     li.innerHTML = `
-      <div>
-        <div class="doc-title-row">
-          <span class="doc-type-badge">${tipoDoc}</span>
-          <strong>${doc.titulo}</strong>
-        </div>
-        <div class="doc-meta">${metaItems.join("")}</div>
+      <div class="doc-title-row">
+        <span class="doc-type-badge">${escaparHTML(normalizarTipoDoc(doc.tipo_documento))}</span>
       </div>
-      <div class="doc-actions">
-        ${botonEnlace}
-        ${botonEditar}
-        ${botonEliminar}
-      </div>
-    `;
+      <span class="doc-sel-titulo">${escaparHTML(doc.titulo || "(sin título)")}</span>
+      <div class="doc-meta">${meta.join("")}</div>`;
     listaDocs.appendChild(li);
   });
 }
+
+// ---------- Vista previa de documentos ----------
+let docSeleccionadoId = null;
+let docIframePendiente = null;
+const docIframe = document.getElementById("doc-iframe");
+const docStage = document.getElementById("doc-stage");
+const docEmptyState = document.getElementById("doc-empty-state");
+const docAviso = document.createElement("div");
+docAviso.className = "doc-aviso hidden";
+docStage.appendChild(docAviso);
+
+// Devuelve cómo mostrar el enlace: vista previa de Drive / Docs / carpeta, o externo (solo "Abrir").
+function analizarEnlaceDoc(valor) {
+  const texto = String(valor || "").trim();
+  if (!texto) return null;
+  let url;
+  try {
+    url = new URL(texto);
+  } catch {
+    const idSuelto = extraerIdDrive(texto);
+    return idSuelto ? { ...urlsDocDrive(idSuelto), externo: false } : null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+
+  const host = url.hostname.toLowerCase();
+  if (host === "docs.google.com") {
+    const m = url.pathname.match(/\/(document|spreadsheets|presentation|forms)\/d\/([\w-]{10,})/);
+    if (m) {
+      const base = `https://docs.google.com/${m[1]}/d/${encodeURIComponent(m[2])}`;
+      const formatoPdf = m[1] === "forms" ? null : `${base}/export?format=pdf`;
+      return {
+        externo: false,
+        preview: m[1] === "forms" ? `${base}/viewform?embedded=true` : `${base}/preview`,
+        ver: url.href,
+        descarga: formatoPdf
+      };
+    }
+  }
+  if (host === "drive.google.com") {
+    const carpeta = url.pathname.match(/\/folders\/([\w-]{10,})/);
+    if (carpeta) {
+      return {
+        externo: false,
+        carpeta: true,
+        preview: `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(carpeta[1])}#list`,
+        ver: url.href,
+        descarga: null
+      };
+    }
+  }
+  const idDrive = extraerIdDrive(texto);
+  if (idDrive) return { ...urlsDocDrive(idDrive), externo: false };
+
+  return { externo: true, preview: null, ver: url.href, descarga: null };
+}
+
+function urlsDocDrive(id) {
+  const u = construirUrlsDrive(id);
+  return { preview: u.preview, ver: u.ver, descarga: u.descarga };
+}
+
+function documentosVisible() {
+  return document.getElementById("documentos").classList.contains("active");
+}
+
+function seleccionarDocumento(id) {
+  const doc = documentosCache.find(d => d.id === id);
+  if (!doc) return;
+  docSeleccionadoId = id;
+  listaDocs.querySelectorAll(".doc-sel-item").forEach(li =>
+    li.classList.toggle("selected", Number(li.dataset.id) === id));
+
+  document.getElementById("doc-visor-titulo").textContent = doc.titulo || "(sin título)";
+  const meta = [`<span class="doc-type-badge">${escaparHTML(normalizarTipoDoc(doc.tipo_documento))}</span>`,
+    `<span>Publicado: ${escaparHTML(formatearFechaPeru(obtenerFechaPublicacionDoc(doc)))}</span>`];
+  if (doc.fecha_elaboracion) meta.push(`<span>Elaborado: ${escaparHTML(formatearFechaPeru(doc.fecha_elaboracion))}</span>`);
+  if (doc.sector) meta.push(`<span>Sector: ${escaparHTML(doc.sector)}</span>`);
+  if (doc.responsable) meta.push(`<span>Responsable: ${escaparHTML(doc.responsable)}</span>`);
+  document.getElementById("doc-visor-meta").innerHTML = meta.join("");
+
+  const enlace = analizarEnlaceDoc(doc.enlace);
+  const btnAbrir = document.getElementById("btn-doc-abrir");
+  const btnDescargar = document.getElementById("btn-doc-descargar");
+  btnAbrir.classList.toggle("hidden", !enlace);
+  btnDescargar.classList.toggle("hidden", !enlace?.descarga);
+  if (enlace) {
+    btnAbrir.href = enlace.ver;
+    btnAbrir.textContent = enlace.externo ? "Abrir enlace ↗" : "Abrir en Drive ↗";
+  }
+  if (enlace?.descarga) btnDescargar.href = enlace.descarga;
+  document.getElementById("btn-editar-doc").classList.toggle("hidden", !esAdmin);
+  document.getElementById("btn-eliminar-doc").classList.toggle("hidden", !esAdmin);
+
+  docEmptyState.classList.add("hidden");
+  if (enlace?.preview) {
+    docAviso.classList.add("hidden");
+    docIframe.classList.remove("hidden");
+    if (documentosVisible()) {
+      docIframe.src = enlace.preview;
+      docIframePendiente = null;
+    } else {
+      docIframePendiente = enlace.preview;
+    }
+    return;
+  }
+
+  docIframe.classList.add("hidden");
+  docIframe.src = "about:blank";
+  docIframePendiente = null;
+  docAviso.classList.remove("hidden");
+  docAviso.innerHTML = enlace
+    ? `<strong>Vista previa no disponible</strong>
+       <p>Este enlace no es de Google Drive, por eso no se puede mostrar dentro del portal. Ábrelo en una pestaña nueva.</p>
+       <a class="btn-primary btn-sm" href="${escaparHTML(enlace.ver)}" target="_blank" rel="noopener noreferrer">Abrir enlace ↗</a>`
+    : `<strong>Documento sin enlace</strong>
+       <p>Este registro no tiene un archivo asociado.${esAdmin ? " Usa «Editar» para pegar el enlace de Google Drive." : ""}</p>`;
+}
+
+// Se llama al abrir la pestaña: carga el iframe pendiente o elige el primer documento.
+function cargarVisorDocPendiente() {
+  if (docIframePendiente) {
+    docIframe.src = docIframePendiente;
+    docIframePendiente = null;
+    return;
+  }
+  if (docSeleccionadoId === null) {
+    const primero = listaDocs.querySelector(".doc-sel-item");
+    if (primero) seleccionarDocumento(Number(primero.dataset.id));
+  }
+}
+
+function limpiarVisorDoc() {
+  docSeleccionadoId = null;
+  docIframePendiente = null;
+  docIframe.src = "about:blank";
+  docIframe.classList.add("hidden");
+  docAviso.classList.add("hidden");
+  docEmptyState.classList.remove("hidden");
+  document.getElementById("doc-visor-titulo").textContent = "Selecciona un documento";
+  document.getElementById("doc-visor-meta").innerHTML = "<span>Elige un documento de la lista para verlo aquí</span>";
+  ["btn-doc-abrir", "btn-doc-descargar", "btn-editar-doc", "btn-eliminar-doc"]
+    .forEach(id => document.getElementById(id).classList.add("hidden"));
+}
+
+listaDocs.addEventListener("click", (e) => {
+  const item = e.target.closest(".doc-sel-item");
+  if (item) seleccionarDocumento(Number(item.dataset.id));
+});
+listaDocs.addEventListener("keydown", (e) => {
+  const item = e.target.closest(".doc-sel-item");
+  if (item && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    seleccionarDocumento(Number(item.dataset.id));
+  }
+});
 
 buscador.addEventListener("input", renderizarDocs);
 filtroDocTipoSelect.addEventListener("change", renderizarDocs);
@@ -519,40 +671,35 @@ document.getElementById("form-doc").addEventListener("submit", async (e) => {
   }
 });
 
-// Acciones de Editar y Eliminar en cada tarjeta
-listaDocs.addEventListener("click", async (e) => {
+// Editar y Eliminar el documento abierto en el visor
+document.getElementById("btn-editar-doc").addEventListener("click", () => {
   if (!esAdmin) return;
+  const doc = documentosCache.find(d => d.id === docSeleccionadoId);
+  if (!doc) return;
 
-  if (e.target.classList.contains("btn-edit")) {
-    const id = Number(e.target.dataset.id);
-    const doc = documentosCache.find(d => d.id === id);
-    if (!doc) return;
+  document.getElementById("doc-id").value = doc.id;
+  document.getElementById("modal-doc-titulo").textContent = "Editar Documento";
+  document.getElementById("btn-submit-doc").textContent = "Actualizar documento";
+  document.getElementById("doc-tipo").value = normalizarTipoDoc(doc.tipo_documento);
+  document.getElementById("doc-titulo").value = doc.titulo || "";
+  document.getElementById("doc-fecha-pub").value = obtenerFechaPublicacionDoc(doc);
+  document.getElementById("doc-fecha-elab").value = doc.fecha_elaboracion || "";
+  document.getElementById("doc-enlace").value = doc.enlace || "";
 
-    document.getElementById("doc-id").value = doc.id;
-    document.getElementById("modal-doc-titulo").textContent = "Editar Documento";
-    document.getElementById("btn-submit-doc").textContent = "Actualizar documento";
-    document.getElementById("doc-tipo").value = normalizarTipoDoc(doc.tipo_documento);
-    document.getElementById("doc-titulo").value = doc.titulo || "";
-    document.getElementById("doc-fecha-pub").value = obtenerFechaPublicacionDoc(doc);
-    document.getElementById("doc-fecha-elab").value = doc.fecha_elaboracion || "";
-    document.getElementById("doc-enlace").value = doc.enlace || "";
+  modalNuevoDoc.classList.remove("hidden");
+});
 
-    modalNuevoDoc.classList.remove("hidden");
-    return;
-  }
+document.getElementById("btn-eliminar-doc").addEventListener("click", async () => {
+  if (!esAdmin) return;
+  const doc = documentosCache.find(d => d.id === docSeleccionadoId);
+  if (!doc) return;
+  if (!confirm(`¿Seguro que deseas eliminar "${doc.titulo}"?`)) return;
 
-  if (e.target.classList.contains("btn-delete")) {
-    const id = e.target.dataset.id;
-    const titulo = e.target.dataset.titulo;
-
-    if (!confirm(`¿Seguro que deseas eliminar "${titulo}"?`)) return;
-
-    const { error } = await db.from("documentos").delete().eq("id", id);
-    if (error) {
-      alert("No se pudo eliminar: " + error.message);
-    } else {
-      await cargarDocumentos();
-    }
+  const { error } = await db.from("documentos").delete().eq("id", doc.id);
+  if (error) {
+    alert("No se pudo eliminar: " + error.message);
+  } else {
+    await cargarDocumentos();
   }
 });
 
@@ -616,6 +763,47 @@ function actualizarMarcadoresActivos() {
   });
 }
 
+// Límites oficiales (convertidos de los shapefiles UTM 19S a GeoJSON WGS84 en /capas).
+// Colores: ANP relleno RGB(255,255,115) y línea RGB(230,230,0); ZA relleno RGB(204,204,204) y línea RGB(104,104,104).
+// Relleno con 75% de transparencia (opacidad 0.25) y línea opaca.
+const CAPAS_LIMITES = [
+  {
+    archivo: "capas/za_rntam.geojson",
+    nombre: "Zona de Amortiguamiento",
+    estilo: { color: "rgb(104, 104, 104)", weight: 2, opacity: 1, fillColor: "rgb(204, 204, 204)", fillOpacity: 0.25 },
+    popup: p => `<div class="capa-popup"><strong>Zona de Amortiguamiento</strong>RN ${escaparHTML(p.anp_nomb || "Tambopata")}` +
+      (p.za_super ? `<br>Superficie: ${Number(p.za_super).toLocaleString("es-PE", { maximumFractionDigits: 2 })} ha` : "") +
+      (p.za_baler ? `<br><small>${escaparHTML(p.za_baler)}</small>` : "") + `</div>`
+  },
+  {
+    archivo: "capas/anp_rntam.geojson",
+    nombre: "Reserva Nacional Tambopata",
+    estilo: { color: "rgb(230, 230, 0)", weight: 2, opacity: 1, fillColor: "rgb(255, 255, 115)", fillOpacity: 0.25 },
+    popup: p => `<div class="capa-popup"><strong>${escaparHTML(p.anp_cate || "Reserva Nacional")} ${escaparHTML(p.anp_nomb || "Tambopata")}</strong>` +
+      (p.anp_suleg ? `Superficie legal: ${Number(p.anp_suleg).toLocaleString("es-PE")} ha` : "") +
+      (p.anp_balec ? `<br><small>Creación: ${escaparHTML(p.anp_balec)}</small>` : "") + `</div>`
+  }
+];
+
+async function cargarCapasLimites(controlCapas) {
+  for (const capa of CAPAS_LIMITES) {
+    try {
+      const resp = await fetch(capa.archivo);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const datos = await resp.json();
+      const capaGeo = L.geoJSON(datos, {
+        style: () => capa.estilo,
+        onEachFeature: (feature, layer) => layer.bindPopup(capa.popup(feature.properties || {}))
+      });
+      if (!mapaRntam) return; // se cerró sesión mientras cargaba
+      capaGeo.addTo(mapaRntam);
+      controlCapas.addOverlay(capaGeo, capa.nombre);
+    } catch (err) {
+      console.error(`No se pudo cargar la capa ${capa.nombre}:`, err.message);
+    }
+  }
+}
+
 function inicializarMapaSiNoExiste() {
   if (mapaRntam) return;
   mapaRntam = L.map("mapa-rntam").setView([-12.78, -69.45], 9);
@@ -636,11 +824,12 @@ function inicializarMapaSiNoExiste() {
     attribution: "&copy; OpenStreetMap | RNTAM"
   });
 
-  L.control.layers(
+  const controlCapas = L.control.layers(
     { "Satélite": capaSatelite, "Calles": capaCalles },
     null,
     { position: "topright" }
   ).addTo(mapaRntam);
+  cargarCapasLimites(controlCapas);
 
   marcadoresMapa = PUNTOS_MAPA.map(punto => {
     const marker = L.marker(punto.coords, {
@@ -899,6 +1088,18 @@ filtroPvcSelect.addEventListener("change", () => {
 
 filtroModalidadSelect.addEventListener("change", renderizarRosterYStats);
 buscadorPersonal.addEventListener("input", renderizarRosterYStats);
+
+document.getElementById("btn-limpiar-filtros-personal").addEventListener("click", () => {
+  filtroPvcSelect.value = "";
+  filtroModalidadSelect.value = "";
+  buscadorPersonal.value = "";
+  actualizarMarcadoresActivos();
+  renderizarRosterYStats();
+  if (mapaRntam) {
+    mapaRntam.closePopup();
+    ajustarEncuadreMapa();
+  }
+});
 
 document.getElementById("btn-cerrar-perfil").addEventListener("click", cerrarVentanaPerfil);
 modalPerfil.addEventListener("click", (e) => {
@@ -1688,8 +1889,10 @@ document.addEventListener("keydown", (e) => {
     cerrarModalMapa();
     cerrarModalFuente();
     cerrarModalGasto();
-    cerrarModalOrgNodo();
-    cerrarModalOrgProcesos();
+    cerrarModalNoticia();
+    cerrarModalAcceso();
+    cerrarModalGaleria();
+    cerrarModalUsuarios();
   }
 });
 
@@ -3386,5 +3589,647 @@ document.getElementById("btn-imprimir-fondos").addEventListener("click", () => {
   ventana.focus();
   setTimeout(() => ventana.print(), 300);
 });
+
+// =========================================================================
+// 10. INICIO (NOTAS INFORMATIVAS · GALERÍA · RESUMEN · ACCESOS · USUARIOS)
+//     Las imágenes viven en Google Drive (o una URL https); Supabase guarda el enlace.
+// =========================================================================
+const ETIQUETAS_ROL = { admin: "Administrador", lector: "Lector" };
+let usuarioActualId = null;
+let noticiasCache = [];
+let galeriaCache = [];
+let accesosCache = [];
+let perfilesCache = [];
+let galeriaIndice = 0;
+let galeriaPausada = false;
+const prefiereMenosMovimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function pintarSaludoInicio(nombre, email) {
+  const limpio = String(nombre || "").trim();
+  document.getElementById("inicio-saludo").textContent = `Bienvenido, ${limpio || email}`;
+  document.getElementById("inicio-fecha").textContent = new Date().toLocaleDateString("es-PE", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric"
+  });
+}
+
+// Enlace de Drive → miniatura; URL https → tal cual; cualquier otra cosa → vacío.
+function resolverImagen(valor, ancho = 1200) {
+  const texto = String(valor || "").trim();
+  if (!texto) return "";
+  const idDrive = extraerIdDrive(texto);
+  if (idDrive) return `https://drive.google.com/thumbnail?id=${encodeURIComponent(idDrive)}&sz=w${ancho}`;
+  try {
+    const url = new URL(texto);
+    return url.protocol === "https:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function urlSegura(valor) {
+  try {
+    const url = new URL(String(valor || "").trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function irAPestana(tab) {
+  document.querySelector(`.nav-btn[data-tab="${tab}"]`)?.click();
+}
+
+async function cargarInicio() {
+  const [noticias, galeria, accesos] = await Promise.all([
+    db.from("inicio_noticias").select("*").order("fecha_evento", { ascending: false }).order("id", { ascending: false }),
+    db.from("inicio_galeria").select("*").order("orden", { ascending: true }).order("id", { ascending: true }),
+    db.from("inicio_accesos").select("*").order("orden", { ascending: true }).order("nombre", { ascending: true })
+  ]);
+  if (noticias.error) console.error("Error al cargar notas:", noticias.error.message);
+  if (galeria.error) console.error("Error al cargar galería:", galeria.error.message);
+  if (accesos.error) console.error("Error al cargar accesos:", accesos.error.message);
+  noticiasCache = noticias.data || [];
+  galeriaCache = galeria.data || [];
+  accesosCache = accesos.data || [];
+  renderizarNoticias();
+  renderizarGaleria();
+  renderizarAccesos();
+}
+
+function limpiarInicio() {
+  noticiasCache = [];
+  galeriaCache = [];
+  accesosCache = [];
+  perfilesCache = [];
+  usuarioActualId = null;
+  renderizarNoticias();
+  renderizarGaleria();
+  renderizarAccesos();
+  document.getElementById("inicio-kpis").innerHTML = "";
+  document.getElementById("inicio-alertas").innerHTML = "";
+  ["btn-gestionar-usuarios", "btn-nueva-noticia", "btn-nuevo-acceso", "btn-gestionar-galeria"]
+    .forEach(id => document.getElementById(id).classList.add("hidden"));
+  [cerrarModalNoticia, cerrarModalAcceso, cerrarModalGaleria, cerrarModalUsuarios].forEach(f => f());
+}
+
+// Vista previa de imagen en los formularios (inputs con data-preview).
+document.querySelectorAll("input[data-preview]").forEach(input => {
+  const img = document.getElementById(input.dataset.preview);
+  img.addEventListener("error", () => img.classList.add("hidden"));
+  input.addEventListener("input", () => actualizarPreviewImagen(input));
+});
+
+function actualizarPreviewImagen(input) {
+  const img = document.getElementById(input.dataset.preview);
+  const src = resolverImagen(input.value, 600);
+  if (src) {
+    img.src = src;
+    img.classList.remove("hidden");
+  } else {
+    img.removeAttribute("src");
+    img.classList.add("hidden");
+  }
+}
+
+// ---------- Notas informativas ----------
+const modalNoticia = document.getElementById("modal-noticia");
+const formNoticia = document.getElementById("form-noticia");
+
+function renderizarNoticias() {
+  const lista = document.getElementById("inicio-noticias-lista");
+  if (noticiasCache.length === 0) {
+    lista.innerHTML = `<p class="inicio-vacio">Aún no hay notas informativas.${esAdmin ? " Usa «+ Nota» para publicar la primera." : ""}</p>`;
+    return;
+  }
+  lista.innerHTML = "";
+  noticiasCache.forEach(n => {
+    const art = document.createElement("article");
+    art.className = "inicio-noticia";
+    const img = resolverImagen(n.imagen, 800);
+    const enlace = urlSegura(n.enlace);
+    art.innerHTML = `
+      ${img ? `<img src="${escaparHTML(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
+      <div class="inicio-noticia-body">
+        <span class="inicio-noticia-fecha">${escaparHTML(formatearFechaPeru(n.fecha_evento))}</span>
+        <h4>${escaparHTML(n.titulo)}</h4>
+        ${n.resumen ? `<p>${escaparHTML(n.resumen)}</p>` : ""}
+        ${enlace || esAdmin ? `<div class="inicio-noticia-acciones">
+          ${enlace ? `<a class="doc-link" href="${escaparHTML(enlace)}" target="_blank" rel="noopener noreferrer">Leer más ↗</a>` : ""}
+          ${esAdmin ? `<button type="button" class="btn-edit btn-sm" data-editar>Editar</button>` : ""}
+        </div>` : ""}
+      </div>`;
+    art.querySelector("img")?.addEventListener("error", e => e.target.remove());
+    art.querySelector("[data-editar]")?.addEventListener("click", () => abrirModalNoticia(n));
+    lista.appendChild(art);
+  });
+}
+
+function abrirModalNoticia(n = null) {
+  if (!esAdmin) return;
+  formNoticia.reset();
+  document.getElementById("modal-noticia-titulo").textContent = n ? "Editar nota informativa" : "Nueva nota informativa";
+  document.getElementById("noticia-id").value = n?.id || "";
+  document.getElementById("noticia-titulo").value = n?.titulo || "";
+  document.getElementById("noticia-fecha").value = n?.fecha_evento || formatearISO(new Date());
+  document.getElementById("noticia-enlace").value = n?.enlace || "";
+  document.getElementById("noticia-imagen").value = n?.imagen || "";
+  document.getElementById("noticia-resumen").value = n?.resumen || "";
+  document.getElementById("btn-eliminar-noticia").classList.toggle("hidden", !n);
+  actualizarPreviewImagen(document.getElementById("noticia-imagen"));
+  modalNoticia.classList.remove("hidden");
+  document.getElementById("noticia-titulo").focus();
+}
+
+function cerrarModalNoticia() {
+  modalNoticia.classList.add("hidden");
+}
+
+document.getElementById("btn-nueva-noticia").addEventListener("click", () => abrirModalNoticia());
+document.getElementById("btn-cerrar-noticia").addEventListener("click", cerrarModalNoticia);
+document.getElementById("btn-cancelar-noticia").addEventListener("click", cerrarModalNoticia);
+
+formNoticia.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+  const id = document.getElementById("noticia-id").value;
+  const imagenTexto = document.getElementById("noticia-imagen").value.trim();
+  if (imagenTexto && !resolverImagen(imagenTexto)) {
+    alert("La imagen debe ser un enlace de Google Drive o una URL que empiece con https://");
+    return;
+  }
+  const enlace = document.getElementById("noticia-enlace").value.trim();
+  if (enlace && !urlSegura(enlace)) {
+    alert("El enlace debe empezar con http:// o https://");
+    return;
+  }
+  const registro = {
+    titulo: document.getElementById("noticia-titulo").value.trim(),
+    fecha_evento: document.getElementById("noticia-fecha").value,
+    enlace,
+    imagen: imagenTexto,
+    resumen: document.getElementById("noticia-resumen").value.trim()
+  };
+  const boton = document.getElementById("btn-submit-noticia");
+  boton.disabled = true;
+  const { error } = id
+    ? await db.from("inicio_noticias").update(registro).eq("id", id)
+    : await db.from("inicio_noticias").insert([registro]);
+  boton.disabled = false;
+  if (error) {
+    alert("No se pudo guardar la nota: " + error.message);
+    return;
+  }
+  cerrarModalNoticia();
+  await cargarInicio();
+});
+
+document.getElementById("btn-eliminar-noticia").addEventListener("click", async () => {
+  const id = document.getElementById("noticia-id").value;
+  if (!esAdmin || !id || !confirm("¿Eliminar esta nota informativa?")) return;
+  const { error } = await db.from("inicio_noticias").delete().eq("id", id);
+  if (error) {
+    alert("No se pudo eliminar: " + error.message);
+    return;
+  }
+  cerrarModalNoticia();
+  await cargarInicio();
+});
+
+// ---------- Galería fotográfica (carrusel) ----------
+const galeriaEl = document.getElementById("inicio-galeria");
+const modalGaleria = document.getElementById("modal-galeria");
+
+function fotosActivas() {
+  return galeriaCache.filter(f => f.activo && resolverImagen(f.imagen));
+}
+
+function renderizarGaleria() {
+  const fotos = fotosActivas();
+  const slides = document.getElementById("inicio-galeria-slides");
+  const dots = document.getElementById("inicio-galeria-dots");
+  const hayVarias = fotos.length > 1;
+
+  document.getElementById("inicio-galeria-vacia").classList.toggle("hidden", fotos.length > 0);
+  document.getElementById("btn-galeria-prev").classList.toggle("hidden", !hayVarias);
+  document.getElementById("btn-galeria-next").classList.toggle("hidden", !hayVarias);
+
+  slides.innerHTML = "";
+  dots.innerHTML = "";
+  fotos.forEach((f, i) => {
+    const slide = document.createElement("div");
+    slide.className = "inicio-galeria-slide";
+    const img = document.createElement("img");
+    img.src = resolverImagen(f.imagen, 1600);
+    img.alt = f.titulo || "Foto RNTAM";
+    img.referrerPolicy = "no-referrer";
+    if (i > 0) img.loading = "lazy";
+    slide.appendChild(img);
+    slides.appendChild(slide);
+
+    if (hayVarias) {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.setAttribute("aria-label", `Ver foto ${i + 1}`);
+      dot.addEventListener("click", () => mostrarFotoGaleria(i));
+      dots.appendChild(dot);
+    }
+  });
+
+  if (galeriaIndice >= fotos.length) galeriaIndice = 0;
+  mostrarFotoGaleria(galeriaIndice);
+}
+
+function mostrarFotoGaleria(indice) {
+  const fotos = fotosActivas();
+  const pie = document.getElementById("inicio-galeria-pie");
+  if (fotos.length === 0) {
+    pie.classList.add("hidden");
+    return;
+  }
+  galeriaIndice = (indice + fotos.length) % fotos.length;
+  document.querySelectorAll(".inicio-galeria-slide").forEach((s, i) => s.classList.toggle("activa", i === galeriaIndice));
+  document.querySelectorAll("#inicio-galeria-dots button").forEach((d, i) => d.classList.toggle("activo", i === galeriaIndice));
+  const titulo = fotos[galeriaIndice].titulo || "";
+  pie.textContent = titulo;
+  pie.classList.toggle("hidden", !titulo);
+}
+
+document.getElementById("btn-galeria-prev").addEventListener("click", () => mostrarFotoGaleria(galeriaIndice - 1));
+document.getElementById("btn-galeria-next").addEventListener("click", () => mostrarFotoGaleria(galeriaIndice + 1));
+galeriaEl.addEventListener("mouseenter", () => { galeriaPausada = true; });
+galeriaEl.addEventListener("mouseleave", () => { galeriaPausada = false; });
+
+// Avanza cada 4,5 s solo si el Inicio está visible, el ratón no está encima y la pestaña del navegador está activa.
+setInterval(() => {
+  if (prefiereMenosMovimiento || galeriaPausada || document.hidden) return;
+  if (!document.getElementById("inicio").classList.contains("active")) return;
+  if (fotosActivas().length > 1) mostrarFotoGaleria(galeriaIndice + 1);
+}, 4500);
+
+function renderizarListaGaleria() {
+  const lista = document.getElementById("galeria-lista");
+  if (galeriaCache.length === 0) {
+    lista.innerHTML = `<li class="inicio-vacio">Todavía no hay fotos en la galería.</li>`;
+    return;
+  }
+  lista.innerHTML = "";
+  galeriaCache.forEach((f, i) => {
+    const li = document.createElement("li");
+    li.className = f.activo ? "" : "inactiva";
+    li.innerHTML = `
+      <img src="${escaparHTML(resolverImagen(f.imagen, 200))}" alt="" referrerpolicy="no-referrer">
+      <span class="titulo" title="${escaparHTML(f.titulo || "")}">${escaparHTML(f.titulo || "(sin pie de foto)")}</span>
+      <div class="acciones">
+        <button type="button" class="btn-secondary btn-sm" data-accion="subir" ${i === 0 ? "disabled" : ""} title="Subir">↑</button>
+        <button type="button" class="btn-secondary btn-sm" data-accion="bajar" ${i === galeriaCache.length - 1 ? "disabled" : ""} title="Bajar">↓</button>
+        <button type="button" class="btn-secondary btn-sm" data-accion="activo">${f.activo ? "Ocultar" : "Mostrar"}</button>
+        <button type="button" class="btn-delete btn-sm" data-accion="eliminar">Eliminar</button>
+      </div>`;
+    li.querySelectorAll("button[data-accion]").forEach(b =>
+      b.addEventListener("click", () => accionGaleria(b.dataset.accion, i)));
+    lista.appendChild(li);
+  });
+}
+
+async function accionGaleria(accion, i) {
+  if (!esAdmin) return;
+  const foto = galeriaCache[i];
+  let error = null;
+  if (accion === "subir" || accion === "bajar") {
+    const otro = galeriaCache[accion === "subir" ? i - 1 : i + 1];
+    if (!otro) return;
+    // Reasigna órdenes consecutivos y luego intercambia los dos elementos.
+    const ordenados = galeriaCache.map((f, k) => ({ id: f.id, orden: k }));
+    const a = ordenados.find(o => o.id === foto.id);
+    const b = ordenados.find(o => o.id === otro.id);
+    [a.orden, b.orden] = [b.orden, a.orden];
+    const resultados = await Promise.all(ordenados.map(o =>
+      db.from("inicio_galeria").update({ orden: o.orden }).eq("id", o.id)));
+    error = resultados.find(r => r.error)?.error || null;
+  } else if (accion === "activo") {
+    ({ error } = await db.from("inicio_galeria").update({ activo: !foto.activo }).eq("id", foto.id));
+  } else if (accion === "eliminar") {
+    if (!confirm("¿Quitar esta foto de la galería? (El archivo en Drive no se borra)")) return;
+    ({ error } = await db.from("inicio_galeria").delete().eq("id", foto.id));
+  }
+  if (error) alert("No se pudo actualizar la galería: " + error.message);
+  await cargarInicio();
+  renderizarListaGaleria();
+}
+
+function abrirModalGaleria() {
+  if (!esAdmin) return;
+  document.getElementById("form-galeria").reset();
+  actualizarPreviewImagen(document.getElementById("galeria-imagen"));
+  renderizarListaGaleria();
+  modalGaleria.classList.remove("hidden");
+}
+
+function cerrarModalGaleria() {
+  modalGaleria.classList.add("hidden");
+}
+
+document.getElementById("btn-gestionar-galeria").addEventListener("click", abrirModalGaleria);
+document.getElementById("btn-cerrar-galeria").addEventListener("click", cerrarModalGaleria);
+document.getElementById("btn-ok-galeria").addEventListener("click", cerrarModalGaleria);
+
+document.getElementById("form-galeria").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+  const imagen = document.getElementById("galeria-imagen").value.trim();
+  if (!resolverImagen(imagen)) {
+    alert("Pega un enlace de Google Drive (compartido como «Cualquier persona con el enlace») o una URL https de la imagen.");
+    return;
+  }
+  const orden = galeriaCache.reduce((max, f) => Math.max(max, Number(f.orden) || 0), -1) + 1;
+  const { error } = await db.from("inicio_galeria").insert([{
+    imagen,
+    titulo: document.getElementById("galeria-titulo").value.trim(),
+    orden,
+    activo: true
+  }]);
+  if (error) {
+    alert("No se pudo agregar la foto: " + error.message);
+    return;
+  }
+  e.target.reset();
+  actualizarPreviewImagen(document.getElementById("galeria-imagen"));
+  await cargarInicio();
+  renderizarListaGaleria();
+});
+
+// ---------- Accesos directos ----------
+const modalAcceso = document.getElementById("modal-acceso");
+const formAcceso = document.getElementById("form-acceso");
+
+function inicialesDe(nombre) {
+  return String(nombre || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join("") || "?";
+}
+
+function renderizarAccesos() {
+  const grid = document.getElementById("inicio-accesos-grid");
+  if (accesosCache.length === 0) {
+    grid.innerHTML = `<p class="inicio-vacio">Sin accesos directos.${esAdmin ? " Usa «+ Acceso» para agregar sitios frecuentes." : ""}</p>`;
+    return;
+  }
+  grid.innerHTML = "";
+  accesosCache.forEach(a => {
+    const url = urlSegura(a.url);
+    if (!url) return;
+    const enlace = document.createElement("a");
+    enlace.className = "inicio-acceso";
+    enlace.href = url;
+    enlace.target = "_blank";
+    enlace.rel = "noopener noreferrer";
+    enlace.title = url;
+
+    const icono = document.createElement("span");
+    icono.className = "inicio-acceso-icono";
+    const iniciales = inicialesDe(a.nombre);
+    const propia = resolverImagen(a.imagen, 200);
+    const favicon = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(new URL(url).hostname)}&sz=128`;
+    const img = document.createElement("img");
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.src = propia || favicon;
+    img.addEventListener("error", () => {
+      if (propia && img.src !== favicon) {
+        img.src = favicon;
+      } else {
+        icono.textContent = iniciales;
+      }
+    });
+    icono.appendChild(img);
+
+    const nombre = document.createElement("span");
+    nombre.className = "inicio-acceso-nombre";
+    nombre.textContent = a.nombre;
+    enlace.append(icono, nombre);
+
+    if (esAdmin) {
+      const editar = document.createElement("button");
+      editar.type = "button";
+      editar.className = "inicio-acceso-editar";
+      editar.title = "Editar acceso";
+      editar.textContent = "✎";
+      editar.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        abrirModalAcceso(a);
+      });
+      enlace.appendChild(editar);
+    }
+    grid.appendChild(enlace);
+  });
+}
+
+function abrirModalAcceso(a = null) {
+  if (!esAdmin) return;
+  formAcceso.reset();
+  document.getElementById("modal-acceso-titulo").textContent = a ? "Editar acceso directo" : "Nuevo acceso directo";
+  document.getElementById("acceso-id").value = a?.id || "";
+  document.getElementById("acceso-nombre").value = a?.nombre || "";
+  document.getElementById("acceso-orden").value = a?.orden ?? accesosCache.length;
+  document.getElementById("acceso-url").value = a?.url || "";
+  document.getElementById("acceso-imagen").value = a?.imagen || "";
+  document.getElementById("btn-eliminar-acceso").classList.toggle("hidden", !a);
+  actualizarPreviewImagen(document.getElementById("acceso-imagen"));
+  modalAcceso.classList.remove("hidden");
+  document.getElementById("acceso-nombre").focus();
+}
+
+function cerrarModalAcceso() {
+  modalAcceso.classList.add("hidden");
+}
+
+document.getElementById("btn-nuevo-acceso").addEventListener("click", () => abrirModalAcceso());
+document.getElementById("btn-cerrar-acceso").addEventListener("click", cerrarModalAcceso);
+document.getElementById("btn-cancelar-acceso").addEventListener("click", cerrarModalAcceso);
+
+formAcceso.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+  const id = document.getElementById("acceso-id").value;
+  const url = document.getElementById("acceso-url").value.trim();
+  if (!urlSegura(url)) {
+    alert("La dirección debe empezar con http:// o https://");
+    return;
+  }
+  const imagen = document.getElementById("acceso-imagen").value.trim();
+  if (imagen && !resolverImagen(imagen)) {
+    alert("El ícono debe ser un enlace de Google Drive o una URL https (o déjalo vacío para usar el ícono del sitio).");
+    return;
+  }
+  const registro = {
+    nombre: document.getElementById("acceso-nombre").value.trim(),
+    orden: Number(document.getElementById("acceso-orden").value) || 0,
+    url,
+    imagen
+  };
+  const boton = document.getElementById("btn-submit-acceso");
+  boton.disabled = true;
+  const { error } = id
+    ? await db.from("inicio_accesos").update(registro).eq("id", id)
+    : await db.from("inicio_accesos").insert([registro]);
+  boton.disabled = false;
+  if (error) {
+    alert("No se pudo guardar el acceso: " + error.message);
+    return;
+  }
+  cerrarModalAcceso();
+  await cargarInicio();
+});
+
+document.getElementById("btn-eliminar-acceso").addEventListener("click", async () => {
+  const id = document.getElementById("acceso-id").value;
+  if (!esAdmin || !id || !confirm("¿Eliminar este acceso directo?")) return;
+  const { error } = await db.from("inicio_accesos").delete().eq("id", id);
+  if (error) {
+    alert("No se pudo eliminar: " + error.message);
+    return;
+  }
+  cerrarModalAcceso();
+  await cargarInicio();
+});
+
+// ---------- Resumen del portal + Requiere atención ----------
+function renderizarResumenInicio() {
+  const proximos = obtenerProximosEventosOrdenados();
+  const eventos7 = proximos.filter(ev => ev.diffDias <= 7);
+  const totales = fuentesCache.reduce((acc, f) => {
+    const r = resumenFuente(f);
+    acc.asignado += r.asignado;
+    acc.gastado += r.gastado;
+    acc.saldo += r.saldo;
+    return acc;
+  }, { asignado: 0, gastado: 0, saldo: 0 });
+  const pctGlobal = totales.asignado > 0 ? Math.round((totales.gastado / totales.asignado) * 100) : 0;
+
+  const kpis = [
+    { tab: "personal", etiqueta: "Personal", valor: personalCache.length, nota: "guardaparques y staff" },
+    { tab: "documentos", etiqueta: "Documentos", valor: documentosCache.length, nota: "en el repositorio" },
+    { tab: "calendario", etiqueta: "Próximos 7 días", valor: eventos7.length, nota: eventos7.length === 1 ? "evento" : "eventos" },
+    { tab: "fondos", etiqueta: "Saldo de fondos", valor: soles(totales.saldo), nota: `${pctGlobal}% ejecutado` },
+    { tab: "mapas", etiqueta: "Mapas", valor: mapasCache.length, nota: "publicados" },
+    { tab: "dron360", etiqueta: "Vistas 360°", valor: dronCache.length, nota: "vuelos y panorámicas" }
+  ];
+  const kpisEl = document.getElementById("inicio-kpis");
+  kpisEl.innerHTML = "";
+  kpis.forEach(k => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "inicio-kpi";
+    b.innerHTML = `<span>${escaparHTML(k.etiqueta)}</span><strong>${escaparHTML(String(k.valor))}</strong><small>${escaparHTML(k.nota)}</small>`;
+    b.addEventListener("click", () => irAPestana(k.tab));
+    kpisEl.appendChild(b);
+  });
+
+  const alertas = [];
+  proximos.filter(ev => ev.categoria === "os" && ev.diffDias <= 5).forEach(ev => alertas.push({
+    tipo: ev.diffDias <= 1 ? "danger" : "warn", tab: "calendario",
+    html: `<b>OS por vencer:</b> ${escaparHTML(ev.titulo)} · ${escaparHTML(formatearEtiquetaRelativa(ev.diffDias, ev.fechaEfectiva))}`
+  }));
+  proximos.filter(ev => ev.categoria === "tarea" && ev.diffDias <= 3).forEach(ev => alertas.push({
+    tipo: "info", tab: "calendario",
+    html: `<b>Delegación:</b> ${escaparHTML(ev.titulo)} · ${escaparHTML(formatearEtiquetaRelativa(ev.diffDias, ev.fechaEfectiva))}`
+  }));
+  const pendientes = movimientosCache.filter(esPendiente);
+  if (pendientes.length > 0) alertas.push({
+    tipo: "warn", tab: "fondos",
+    html: `<b>${pendientes.length} ${pendientes.length === 1 ? "gasto pendiente" : "gastos pendientes"} de sustento</b> por ${escaparHTML(soles(pendientes.reduce((a, m) => a + Number(m.monto), 0)))}`
+  });
+  fuentesCache.forEach(f => {
+    const r = resumenFuente(f);
+    if (r.pct > 90) alertas.push({
+      tipo: "danger", tab: "fondos",
+      html: `<b>Fondo casi agotado:</b> ${escaparHTML(f.nombre || "Fuente")} (${Math.round(r.pct)}% ejecutado, saldo ${escaparHTML(soles(r.saldo))})`
+    });
+  });
+  proximos.filter(ev => ev.categoria === "cumpleanos" && ev.diffDias <= 7).forEach(ev => alertas.push({
+    tipo: "violet", tab: "calendario",
+    html: `<b>Cumpleaños:</b> ${escaparHTML(ev.titulo)} · ${escaparHTML(formatearEtiquetaRelativa(ev.diffDias, ev.fechaEfectiva))}`
+  }));
+  proximos.filter(ev => ev.categoria === "feriado" && ev.diffDias <= 7).forEach(ev => alertas.push({
+    tipo: "info", tab: "calendario",
+    html: `<b>Feriado:</b> ${escaparHTML(ev.titulo)} · ${escaparHTML(formatearEtiquetaRelativa(ev.diffDias, ev.fechaEfectiva))}`
+  }));
+
+  const ul = document.getElementById("inicio-alertas");
+  ul.innerHTML = "";
+  if (alertas.length === 0) {
+    ul.innerHTML = `<li class="inicio-alerta ok"><span class="dot"></span><span><b>Todo al día.</b> No hay vencimientos ni pendientes cercanos.</span></li>`;
+    return;
+  }
+  alertas.forEach(a => {
+    const li = document.createElement("li");
+    li.className = `inicio-alerta ${a.tipo}`;
+    li.tabIndex = 0;
+    li.innerHTML = `<span class="dot"></span><span>${a.html}</span>`;
+    li.addEventListener("click", () => irAPestana(a.tab));
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter") irAPestana(a.tab); });
+    ul.appendChild(li);
+  });
+}
+
+// ---------- Usuarios y roles (solo admin) ----------
+const modalUsuarios = document.getElementById("modal-usuarios");
+
+async function abrirModalUsuarios() {
+  if (!esAdmin) return;
+  const tbody = document.getElementById("usuarios-tabla-body");
+  tbody.innerHTML = `<tr><td colspan="5" class="inicio-vacio">Cargando usuarios...</td></tr>`;
+  modalUsuarios.classList.remove("hidden");
+
+  const { data, error } = await db.from("perfiles").select("id, email, nombre_completo, cargo, rol").order("email");
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="5" class="inicio-vacio">No se pudieron cargar los usuarios: ${escaparHTML(error.message)}</td></tr>`;
+    return;
+  }
+  perfilesCache = data || [];
+  tbody.innerHTML = "";
+  perfilesCache.forEach(p => {
+    const esYo = p.id === usuarioActualId;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${escaparHTML(p.email || "")}${esYo ? ` <small class="filter-label">(tú)</small>` : ""}</td>
+      <td><input type="text" data-campo="nombre_completo" value="${escaparHTML(p.nombre_completo || "")}" placeholder="Nombres y apellidos"></td>
+      <td><input type="text" data-campo="cargo" value="${escaparHTML(p.cargo || "")}" placeholder="Ej. Guardaparque"></td>
+      <td>
+        <select data-campo="rol" ${esYo ? `disabled title="No puedes cambiar tu propio rol"` : ""}>
+          <option value="lector" ${p.rol === "lector" ? "selected" : ""}>${ETIQUETAS_ROL.lector}</option>
+          <option value="admin" ${p.rol === "admin" ? "selected" : ""}>${ETIQUETAS_ROL.admin}</option>
+        </select>
+      </td>
+      <td><button type="button" class="btn-primary btn-sm">Guardar</button></td>`;
+    const boton = tr.querySelector("button");
+    boton.addEventListener("click", async () => {
+      const cambios = {
+        nombre_completo: tr.querySelector('[data-campo="nombre_completo"]').value.trim(),
+        cargo: tr.querySelector('[data-campo="cargo"]').value.trim()
+      };
+      if (!esYo) cambios.rol = tr.querySelector('[data-campo="rol"]').value;
+      boton.disabled = true;
+      const { error: errGuardar } = await db.from("perfiles").update(cambios).eq("id", p.id);
+      boton.disabled = false;
+      if (errGuardar) {
+        alert("No se pudo guardar: " + errGuardar.message);
+        return;
+      }
+      boton.textContent = "Guardado ✓";
+      setTimeout(() => { boton.textContent = "Guardar"; }, 1500);
+      if (esYo) pintarSaludoInicio(cambios.nombre_completo, p.email);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+function cerrarModalUsuarios() {
+  modalUsuarios.classList.add("hidden");
+}
+
+document.getElementById("btn-gestionar-usuarios").addEventListener("click", abrirModalUsuarios);
+document.getElementById("btn-cerrar-usuarios").addEventListener("click", cerrarModalUsuarios);
+document.getElementById("btn-ok-usuarios").addEventListener("click", cerrarModalUsuarios);
+
 
 verificarSesion();
