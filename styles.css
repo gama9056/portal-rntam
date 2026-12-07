@@ -19,6 +19,8 @@
   --surface-3: #e7e7ef;
   --card-border: #e4e4ee;
   --topbar-bg: rgba(255, 255, 255, 0.82);
+  --kene-color: #8a4a2c;   /* terracota */
+  --kene-opacidad: 0.075;
   --stage: #171721;
   --backdrop: rgba(23, 23, 33, 0.55);
 
@@ -71,6 +73,8 @@ html.dark {
   --surface-3: #30303f;
   --card-border: transparent;
   --topbar-bg: rgba(23, 23, 33, 0.82);
+  --kene-color: #e9e9f2;
+  --kene-opacidad: 0.055;
   --stage: #101017;
   --backdrop: rgba(8, 8, 14, 0.7);
 
@@ -251,6 +255,7 @@ a { color: var(--accent); }
   height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -308,6 +313,10 @@ a { color: var(--accent); }
 }
 
 .nav::-webkit-scrollbar { display: none; }
+/* Centrado que no recorta la primera pestaña cuando la barra no alcanza */
+.nav { justify-content: flex-start; }
+.nav > :first-child { margin-left: auto; }
+.nav > :last-child { margin-right: auto; }
 
 .nav-btn {
   flex-shrink: 0;
@@ -2515,7 +2524,7 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(250px, 25fr) minmax(0, 50fr) minmax(230px, 24fr);
+  grid-template-columns: minmax(250px, 24fr) minmax(0, 50fr) minmax(270px, 26fr);
   gap: 0.85rem;
 }
 
@@ -2607,7 +2616,7 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 /* --- Centro --- */
 .inicio-centro {
   display: grid;
-  grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 0.85rem;
   min-height: 0;
 }
@@ -2733,17 +2742,8 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 .inicio-galeria-admin:hover { background: rgba(0, 0, 0, 0.65); }
 
 /* Resumen + alertas */
-.inicio-resumen {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 1rem;
-}
-.inicio-resumen-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 1rem;
-}
 .inicio-resumen .stats-section-title { margin-top: 0; }
+.inicio-resumen .inicio-alertas-titulo { margin-top: 1.1rem; }
 
 .inicio-kpis {
   display: grid;
@@ -2813,12 +2813,20 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 .inicio-alerta.ok { background: var(--ok-bg); color: var(--ok-fg); cursor: default; }
 
 /* --- Accesos directos (tipo apps) --- */
+/* Barra compacta bajo la galería: una fila con desplazamiento horizontal */
+.inicio-centro,
+.inicio-accesos-card { min-width: 0; }
+.inicio-accesos-card { padding: 0.8rem 1rem 0.85rem; }
+.inicio-accesos-card .inicio-col-header { margin-bottom: 0.55rem; }
 .inicio-accesos {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  display: flex;
   gap: 0.6rem;
-  align-content: start;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
 }
+.inicio-accesos .inicio-acceso { flex: 0 0 96px; }
+.inicio-accesos .inicio-vacio { padding: 0.6rem 0.25rem; text-align: left; }
 .inicio-acceso {
   position: relative;
   display: flex;
@@ -2941,15 +2949,14 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 
 @media (max-width: 1100px) {
   .inicio-wrap { flex: 0 0 auto; height: auto; min-height: 0; }
-  .inicio-grid { flex: 0 0 auto; grid-template-columns: 1fr; }
+  .inicio-grid { flex: 0 0 auto; grid-template-columns: minmax(0, 1fr); }
   .inicio-centro { order: -1; grid-template-rows: auto auto; }
-  .inicio-galeria { height: 300px; }
-  .inicio-resumen { overflow: visible; }
+  .inicio-galeria { height: 340px; }
   .inicio-col { max-height: 480px; }
+  .inicio-col.inicio-resumen { max-height: none; }
+  .inicio-resumen .inicio-scroll { overflow: visible; }
 }
-@media (max-width: 640px) {
-  .inicio-resumen-grid { grid-template-columns: 1fr; }
-}
+
 
 /* =========================================================================
    DOCUMENTOS (panel dividido: lista 28% · vista previa 72%)
@@ -3007,4 +3014,58 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 .swatch-za { background: rgba(204, 204, 204, 0.25); border: 2px solid rgb(104, 104, 104); }
 
 .leaflet-popup-content .capa-popup strong { display: block; margin-bottom: 0.15rem; }
+
+/* =========================================================================
+   PATRÓN KENÉ (Shipibo-Konibo) EN EL ENCABEZADO
+   Marca de agua: el SVG es una máscara, así que el color y la opacidad
+   salen de --kene-color / --kene-opacidad y cambian con el tema.
+   ========================================================================= */
+:root { --kene-patron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='square'%3E%3Cpath d='M40 8H56V16H64V24H72V32H80V40H88V56H80V64H72V72H64V80H56V88H40V80H32V72H24V64H16V56H8V40H16V32H24V24H32V16H40Z'/%3E%3Cpath d='M44 24H52V32H60V44H72V52H60V64H52V72H44V64H36V52H24V44H36V32H44Z'/%3E%3Cpath d='M48 40V56M40 48H56'/%3E%3Cpath d='M0 48H8M88 48H96M48 0V8M48 88V96'/%3E%3Cpath d='M0 24H8V16H16V8H24V0M72 0V8H80V16H88V24H96M96 72H88V80H80V88H72V96M24 96V88H16V80H8V72H0'/%3E%3Cpath d='M0 0L4 4M96 0L92 4M96 96L92 92M0 96L4 92' stroke-width='1'/%3E%3C/svg%3E"); }
+
+#app-screen { position: relative; }
+
+/* Banda que nace detrás de la barra superior y se difumina hacia el contenido */
+#app-screen::before,
+.topbar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  pointer-events: none;
+  background-color: var(--kene-color);
+  opacity: var(--kene-opacidad);
+  -webkit-mask-image: var(--kene-patron);
+  mask-image: var(--kene-patron);
+  -webkit-mask-size: 96px 96px;
+  mask-size: 96px 96px;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+}
+
+#app-screen::before {
+  z-index: -1;
+  height: calc(var(--topbar-h) + 40px);
+  -webkit-mask-image: var(--kene-patron), linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: var(--kene-patron), linear-gradient(to bottom, #000 45%, transparent);
+  -webkit-mask-size: 96px 96px, 100% 100%;
+  mask-size: 96px 96px, 100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat;
+  mask-repeat: repeat, no-repeat;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+/* En Inicio la banda baja hasta el saludo de bienvenida */
+#app-screen:has(#inicio.active)::before { height: 230px; }
+
+/* Dentro de la barra (que tiene fondo y desenfoque propios) se repite el mismo patrón alineado */
+.topbar::before {
+  bottom: 0;
+  z-index: -1;
+}
+
+@media (max-width: 1100px) {
+  #app-screen:has(#inicio.active)::before { height: 260px; }
+}
 

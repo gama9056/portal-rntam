@@ -111,7 +111,7 @@
               <div id="inicio-noticias-lista" class="inicio-scroll inicio-noticias"></div>
             </aside>
 
-            <!-- CENTRO: Galería (arriba) + Resumen y alertas (abajo) -->
+            <!-- CENTRO: Galería (arriba, más alta) + Accesos directos (abajo, barra compacta) -->
             <div class="inicio-centro">
               <div class="panel-card inicio-galeria" id="inicio-galeria">
                 <div id="inicio-galeria-slides" class="inicio-galeria-slides"></div>
@@ -126,28 +126,24 @@
                 <button id="btn-gestionar-galeria" class="inicio-galeria-admin hidden" type="button">Gestionar galería</button>
               </div>
 
-              <div class="panel-card inicio-resumen">
-                <div class="inicio-resumen-grid">
-                  <div class="inicio-resumen-kpis">
-                    <h3 class="stats-section-title">Resumen del portal</h3>
-                    <div id="inicio-kpis" class="inicio-kpis"></div>
-                  </div>
-                  <div class="inicio-resumen-alertas">
-                    <h3 class="stats-section-title">Requiere atención</h3>
-                    <ul id="inicio-alertas" class="inicio-alertas"></ul>
-                  </div>
+              <div class="panel-card inicio-accesos-card">
+                <div class="inicio-col-header">
+                  <h3>Accesos directos</h3>
+                  <button id="btn-nuevo-acceso" class="btn-primary btn-sm hidden" type="button">+ Acceso</button>
                 </div>
-                <span id="metric-docs" class="hidden">0</span>
+                <div id="inicio-accesos-grid" class="inicio-accesos"></div>
               </div>
             </div>
 
-            <!-- DERECHA: Accesos directos -->
-            <aside class="panel-card inicio-col">
-              <div class="inicio-col-header">
-                <h3>Accesos directos</h3>
-                <button id="btn-nuevo-acceso" class="btn-primary btn-sm hidden" type="button">+ Acceso</button>
+            <!-- DERECHA: Resumen del portal + Requiere atención (apilados) -->
+            <aside class="panel-card inicio-col inicio-resumen">
+              <div class="inicio-scroll">
+                <h3 class="stats-section-title">Resumen del portal</h3>
+                <div id="inicio-kpis" class="inicio-kpis"></div>
+                <h3 class="stats-section-title inicio-alertas-titulo">Requiere atención</h3>
+                <ul id="inicio-alertas" class="inicio-alertas"></ul>
               </div>
-              <div id="inicio-accesos-grid" class="inicio-scroll inicio-accesos"></div>
+              <span id="metric-docs" class="hidden">0</span>
             </aside>
           </div>
         </div>
