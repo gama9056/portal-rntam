@@ -34,13 +34,10 @@ alter table public.org_nodos add column if not exists color text not null defaul
 alter table public.org_nodos add column if not exists pos_x numeric;                  -- diseño personalizado
 alter table public.org_nodos add column if not exists pos_y numeric;
 
-do $$
-begin
-  if not exists (select 1 from pg_constraint where conname = 'org_nodos_posicion_check') then
-    alter table public.org_nodos add constraint org_nodos_posicion_check
-      check (posicion in ('normal', 'lateral', 'sin_linea'));
-  end if;
-end $$;
+-- Ubicación: debajo del superior, ligada a la línea (staff) a un lado, o sin línea
+alter table public.org_nodos drop constraint if exists org_nodos_posicion_check;
+alter table public.org_nodos add constraint org_nodos_posicion_check
+  check (posicion in ('normal', 'lateral', 'lateral_izq', 'lateral_der', 'sin_linea'));
 
 -- 3. Relaciones adicionales entre dos casillas cualesquiera
 create table if not exists public.org_relaciones (

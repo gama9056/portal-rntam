@@ -1582,7 +1582,11 @@
               <label class="field-label">Ubicación</label>
               <select id="org-nodo-posicion">
                 <option value="normal">Debajo del superior</option>
-                <option value="lateral">Al costado (staff / asesoría)</option>
+                <optgroup label="Ligada a la línea del superior (staff: secretaría, asesoría)">
+                  <option value="lateral_izq">A la izquierda de la línea</option>
+                  <option value="lateral_der">A la derecha de la línea</option>
+                  <option value="lateral">Lado automático</option>
+                </optgroup>
                 <option value="sin_linea">Sin línea visible</option>
               </select>
             </div>

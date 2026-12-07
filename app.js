@@ -3542,7 +3542,14 @@ const ORG_PALETA = [
   ["#2f8bbf", "Celeste"],
   ["#6b7280", "Gris"]
 ];
-const ETIQUETA_POSICION_ORG = { normal: "Debajo del superior", lateral: "Al costado (staff)", sin_linea: "Sin línea visible" };
+const ETIQUETA_POSICION_ORG = {
+  normal: "Debajo del superior",
+  lateral: "Ligada a la línea (lado automático)",
+  lateral_izq: "Ligada a la línea, a la izquierda",
+  lateral_der: "Ligada a la línea, a la derecha",
+  sin_linea: "Sin línea visible"
+};
+const esPosicionLateralOrg = (posicion) => typeof posicion === "string" && posicion.startsWith("lateral");
 
 let orgModo = (() => {
   try { return localStorage.getItem("rntam-org-modo") === "manual" ? "manual" : "auto"; } catch (e) { return "auto"; }
@@ -3602,7 +3609,7 @@ function nodosVisiblesOrg(buscando) {
 function calcularLayoutAutoOrg(visibles, tam) {
   const set = new Set(visibles.map(n => n.id));
   const hijosVis = (id) => hijosOrg(id).filter(h => set.has(h.id));
-  const esLateral = (n) => orgV2 && n.posicion === "lateral" && n.parent_id && set.has(n.parent_id);
+  const esLateral = (n) => orgV2 && esPosicionLateralOrg(n.posicion) && n.parent_id && set.has(n.parent_id);
   const ext = new Map();
 
   // Ancho de cada sub-árbol, separado en extensión izquierda (L) y derecha (R) desde el centro de la casilla
@@ -3613,8 +3620,10 @@ function calcularLayoutAutoOrg(visibles, tam) {
     const lat = hijos.filter(esLateral);
     const anchoDe = (lista) => lista.reduce((s, h) => s + medir(h), 0) + ORG_GAP_X * Math.max(0, lista.length - 1);
     const wNorm = anchoDe(norm);
-    const der = lat.filter((_, i) => i % 2 === 0);
-    const izq = lat.filter((_, i) => i % 2 === 1);
+    // Lado elegido por el usuario; las de "lado automático" se reparten empezando por la derecha
+    const izq = lat.filter(h => h.posicion === "lateral_izq");
+    const der = lat.filter(h => h.posicion === "lateral_der");
+    lat.filter(h => h.posicion === "lateral").forEach(h => (der.length <= izq.length ? der : izq).push(h));
     const base = (lista) => (lista.some(h => hijosVis(h.id).length) ? Math.max(w / 2, wNorm / 2) : w / 2) + ORG_GAP_X;
     const L = Math.max(w / 2, wNorm / 2, izq.length ? base(izq) + anchoDe(izq) : 0);
     const R = Math.max(w / 2, wNorm / 2, der.length ? base(der) + anchoDe(der) : 0);
@@ -3808,9 +3817,13 @@ function rectOrg(id) {
 function caminoJerarquicoOrg(a, b, lateral) {
   const ax = a.x + a.w / 2, ay = a.y + a.h;
   const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
-  if (lateral && bcy > ay) {
+  if (lateral) {
+    // Casilla staff: cuelga del tronco (la línea vertical del superior), no de un cuadro
     const bx = bcx < ax ? b.x + b.w : b.x;
-    return `M${ax},${ay} V${bcy} H${bx}`;
+    if (bcy > ay + 6) return `M${ax},${ay} V${bcy} H${bx}`;
+    // Si está a la altura del superior o más arriba, se une al tronco justo debajo de él
+    const ya = ay + 14;
+    return `M${ax},${ay} V${ya} H${bcx} V${b.y + b.h}`;
   }
   if (b.y > ay + 12) {
     const my = b.y - Math.min(ORG_GAP_Y / 2, (b.y - ay) / 2);
@@ -3876,7 +3889,7 @@ function svgLineasOrg(resolver) {
     if (orgV2 && n.posicion === "sin_linea") return;
     const tipo = tipoVinculoOrg(n.vinculo_tipo_id);
     const t = trazoOrg(tipo, resolver);
-    const d = caminoJerarquicoOrg(rectOrg(n.parent_id), rectOrg(n.id), orgV2 && n.posicion === "lateral");
+    const d = caminoJerarquicoOrg(rectOrg(n.parent_id), rectOrg(n.id), orgV2 && esPosicionLateralOrg(n.posicion));
     lineas.push({
       capa: tipo.estilo === "continua" ? 1 : 0,
       html: `<path d="${d}" fill="none" stroke-linecap="round" stroke-linejoin="round" style="${estiloTrazoOrg(t)}"${tipo.flecha ? ` marker-end="url(#${marcador(t.color)})"` : ""}/>`
