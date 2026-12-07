@@ -46,6 +46,64 @@ let radarChart = null;
 let mapaRntam = null;
 let marcadoresMapa = [];
 
+// =========================================================================
+// TEMA CLARO / OSCURO
+// La clase .dark se aplica en <head> antes de pintar; aquí se sincroniza el
+// interruptor, se guarda la preferencia y se repintan los gráficos.
+// =========================================================================
+const TEMA_STORAGE_KEY = "rntam-tema";
+const btnTema = document.getElementById("btn-tema");
+
+function colorTema(variable) {
+  return getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
+}
+
+function temaOscuroActivo() {
+  return document.documentElement.classList.contains("dark");
+}
+
+function aplicarDefaultsGraficos() {
+  if (!window.Chart) return;
+  Chart.defaults.font.family = "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif";
+  Chart.defaults.color = colorTema("--text-muted");
+  Chart.defaults.borderColor = colorTema("--border");
+}
+
+function sincronizarInterruptorTema() {
+  const oscuro = temaOscuroActivo();
+  btnTema.setAttribute("aria-checked", String(oscuro));
+  btnTema.title = oscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro";
+}
+
+function repintarGraficosPorTema() {
+  aplicarDefaultsGraficos();
+  if (radarChart) {
+    const datos = radarChart.data.datasets[0].data.slice();
+    radarChart.destroy();
+    radarChart = null;
+    inicializarOActualizarRadar(datos);
+  }
+  if (typeof chartFondosCategoria !== "undefined" && (chartFondosCategoria || chartFondosFuente)) {
+    chartFondosCategoria?.destroy();
+    chartFondosFuente?.destroy();
+    chartFondosCategoria = null;
+    chartFondosFuente = null;
+    try { renderizarGraficosFondos(); } catch (err) { console.warn("No se pudieron repintar los gráficos de Fondos:", err); }
+  }
+}
+
+btnTema.addEventListener("click", () => {
+  const oscuro = !temaOscuroActivo();
+  document.documentElement.classList.toggle("dark", oscuro);
+  try { localStorage.setItem(TEMA_STORAGE_KEY, oscuro ? "oscuro" : "claro"); } catch (e) {}
+  sincronizarInterruptorTema();
+  repintarGraficosPorTema();
+});
+
+sincronizarInterruptorTema();
+aplicarDefaultsGraficos();
+requestAnimationFrame(() => document.body.classList.add("theme-ready"));
+
 // Estado de filtros de Documentos
 let docFiltroTiempo = "todos"; // "todos" | "semana" | "mes_actual" | "mes_anterior"
 const TIPOS_DOC_BASE = ["Informe", "Reporte", "Acta", "Oficio", "Memorándum"];
@@ -517,9 +575,9 @@ function obtenerAvatar(persona) {
   const a = (persona?.apellidos || "?").trim()[0] || "";
   const iniciales = (n + a).toUpperCase();
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120">
-    <rect width="120" height="120" fill="#2d6a4f"/>
+    <rect width="120" height="120" fill="#30303f"/>
     <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle"
-          fill="#ffffff" font-family="sans-serif" font-size="42" font-weight="bold">${iniciales}</text>
+          fill="#ededf3" font-family="Inter, sans-serif" font-size="40" font-weight="500">${iniciales}</text>
   </svg>`;
   return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
 }
@@ -570,9 +628,27 @@ function inicializarMapaSiNoExiste() {
   if (mapaRntam) return;
   mapaRntam = L.map("mapa-rntam").setView([-12.78, -69.45], 9);
 
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  // Capa base por defecto: satélite (Esri World Imagery, sin API key)
+  const capaSatelite = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    {
+      maxZoom: 19,
+      attribution: "Imágenes &copy; Esri, Maxar, Earthstar Geographics | RNTAM"
+    }
+  ).addTo(mapaRntam);
+
+  // Alternativa: calles (OpenStreetMap). La clase permite oscurecerla en modo oscuro.
+  const capaCalles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    className: "tiles-calles",
     attribution: "&copy; OpenStreetMap | RNTAM"
-  }).addTo(mapaRntam);
+  });
+
+  L.control.layers(
+    { "Satélite": capaSatelite, "Calles": capaCalles },
+    null,
+    { position: "topright" }
+  ).addTo(mapaRntam);
 
   marcadoresMapa = PUNTOS_MAPA.map(punto => {
     const marker = L.marker(punto.coords, {
@@ -605,11 +681,11 @@ function inicializarOActualizarRadar(datosSkills) {
         datasets: [{
           label: "Nivel de Habilidad",
           data: datosSkills,
-          backgroundColor: "rgba(45, 106, 79, 0.35)",
-          borderColor: "#1b4332",
-          borderWidth: 2.5,
-          pointBackgroundColor: "#d97706",
-          pointBorderColor: "#ffffff",
+          backgroundColor: colorTema("--accent-ring"),
+          borderColor: colorTema("--accent"),
+          borderWidth: 2,
+          pointBackgroundColor: colorTema("--c-amber"),
+          pointBorderColor: colorTema("--surface"),
           pointRadius: 4.5
         }]
       },
@@ -625,14 +701,14 @@ function inicializarOActualizarRadar(datosSkills) {
             ticks: {
               stepSize: 1,
               backdropColor: "transparent",
-              color: "#52606d",
-              font: { size: 11, weight: "bold" }
+              color: colorTema("--text-muted"),
+              font: { size: 11, weight: "500" }
             },
-            grid: { color: "rgba(27, 67, 50, 0.18)" },
-            angleLines: { color: "rgba(27, 67, 50, 0.25)" },
+            grid: { color: colorTema("--border") },
+            angleLines: { color: colorTema("--border-strong") },
             pointLabels: {
-              color: "#1f2933",
-              font: { size: 12, weight: "600" }
+              color: colorTema("--text"),
+              font: { size: 12, weight: "500" }
             }
           }
         }
@@ -2844,9 +2920,9 @@ function renderizarGraficosFondos() {
     labels: conDatos.length ? conDatos.map(c => c.nombre) : ["Sin datos"],
     datasets: [{
       data: conDatos.length ? conDatos.map(c => redondear2(c.total)) : [1],
-      backgroundColor: conDatos.length ? conDatos.map(c => c.color) : ["#e2e8f0"],
+      backgroundColor: conDatos.length ? conDatos.map(c => c.color) : [colorTema("--track")],
       borderWidth: 2,
-      borderColor: "#ffffff"
+      borderColor: colorTema("--surface")
     }]
   };
 
@@ -2882,12 +2958,12 @@ function renderizarGraficosFondos() {
       {
         label: "Gastado",
         data: resumenes.map(x => redondear2(x.r.gastado)),
-        backgroundColor: resumenes.map(x => ({ verde: "#2d6a4f", ambar: "#d97706", rojo: "#c1121f" })[nivelEjecucion(x.r.pct)])
+        backgroundColor: resumenes.map(x => ({ verde: colorTema("--c-green"), ambar: colorTema("--c-amber"), rojo: colorTema("--c-red") })[nivelEjecucion(x.r.pct)])
       },
       {
         label: "Saldo",
         data: resumenes.map(x => Math.max(0, redondear2(x.r.saldo))),
-        backgroundColor: "#d8f3dc"
+        backgroundColor: colorTema("--accent-soft-2")
       }
     ]
   };
@@ -3339,23 +3415,34 @@ let orgNodos = [];
 let orgProcesos = [];
 let orgParticipacion = [];
 let orgEntregables = [];
+let orgTipos = [];          // v2: tipos de línea (leyenda editable)
+let orgRelaciones = [];     // v2: relaciones adicionales entre casillas
+let orgV2 = false;          // true cuando se ejecutó supabase/organigrama_v2.sql
 let orgNodoActivoId = null;
 let orgVista = "arbol";
 const orgColapsados = new Set();
 
 async function cargarOrganigrama() {
-  const [n, p, pa, e] = await Promise.all([
+  const [n, p, pa, e, t, r] = await Promise.all([
     db.from("org_nodos").select("*").order("orden").order("id"),
     db.from("org_procesos").select("*").order("nombre"),
     db.from("org_participacion").select("*"),
-    db.from("org_entregables").select("*").order("fecha_limite", { ascending: true, nullsFirst: false }).order("id")
+    db.from("org_entregables").select("*").order("fecha_limite", { ascending: true, nullsFirst: false }).order("id"),
+    db.from("org_tipos_vinculo").select("*").order("orden").order("id"),
+    db.from("org_relaciones").select("*").order("id")
   ]);
-  [n, p, pa, e].forEach(r => { if (r.error) console.warn("Organigrama:", r.error.message); });
+  [n, p, pa, e].forEach(res => { if (res.error) console.warn("Organigrama:", res.error.message); });
 
   orgNodos = n.data || [];
   orgProcesos = p.data || [];
   orgParticipacion = pa.data || [];
   orgEntregables = e.data || [];
+
+  // Las herramientas v2 se activan solo si existen las tablas y columnas nuevas
+  orgV2 = !t.error && !r.error && (orgNodos.length === 0 || "posicion" in orgNodos[0]);
+  orgTipos = orgV2 ? (t.data || []) : [];
+  orgRelaciones = orgV2 ? (r.data || []) : [];
+  if (!orgV2 && orgModo === "manual") orgModo = "auto";
 
   if (orgNodoActivoId && !obtenerNodoOrg(orgNodoActivoId)) orgNodoActivoId = null;
   renderizarOrganigrama();
@@ -3375,7 +3462,7 @@ function hijosOrg(id) {
 function raicesOrg() {
   return orgNodos
     .filter(x => x.parent_id === null || !obtenerNodoOrg(x.parent_id))
-    .sort((a, b) => (ORDEN_TIPO_ORG[a.tipo] - ORDEN_TIPO_ORG[b.tipo]) || (a.id - b.id));
+    .sort((a, b) => (ORDEN_TIPO_ORG[a.tipo] - ORDEN_TIPO_ORG[b.tipo]) || (a.orden - b.orden) || (a.id - b.id));
 }
 
 function descendientesOrg(id) {
@@ -3418,14 +3505,229 @@ function renderizarOrganigrama() {
 
   document.getElementById("org-vista-arbol").classList.toggle("hidden", orgVista !== "arbol");
   document.getElementById("org-vista-matriz").classList.toggle("hidden", orgVista !== "matriz");
+  document.getElementById("org-herramientas-admin").classList.toggle("hidden", !(esAdmin && orgV2));
+  document.getElementById("org-aviso-v2").classList.toggle("hidden", !(esAdmin && !orgV2));
+  if (!esAdmin) {
+    orgEditando = false;
+    orgConectar = null;
+    orgBorrador.clear();
+  }
+  actualizarSelectorModoOrg();
+  actualizarBarraOrg();
+  renderizarLeyendaOrg();
 
   if (orgVista === "arbol") renderizarArbolOrg();
   else renderizarMatrizOrg();
   renderizarDrawerOrg();
 }
 
+// ---------- Lienzo del organigrama (v2) ----------
+// Las casillas se ubican con posición absoluta dentro de un "escenario" que se
+// puede desplazar y acercar. Las líneas se dibujan en una capa SVG, así cada
+// vínculo puede tener su propio trazo (continuo, rayas o puntos), color y flecha.
+// Hay dos acomodos: "auto" (calculado) y "manual" (posiciones guardadas en BD).
+const ORG_GAP_X = 28;
+const ORG_GAP_Y = 60;
+const ORG_PAD = 48;
+const ORG_GRID = 8;
+const ORG_DASH = { continua: "", rayas: "9 6", puntos: "0.5 6" };
+const ORG_TIPO_DEFECTO = { id: null, nombre: "Jerárquica", estilo: "continua", color: "", grosor: 2, flecha: false };
+const ORG_PALETA = [
+  ["", "Neutro (según tema)"],
+  ["#5266eb", "Cobalto"],
+  ["#3b955c", "Verde"],
+  ["#d48a26", "Ámbar"],
+  ["#d14b4b", "Rojo"],
+  ["#8762cf", "Violeta"],
+  ["#2f8bbf", "Celeste"],
+  ["#6b7280", "Gris"]
+];
+const ETIQUETA_POSICION_ORG = { normal: "Debajo del superior", lateral: "Al costado (staff)", sin_linea: "Sin línea visible" };
+
+let orgModo = (() => {
+  try { return localStorage.getItem("rntam-org-modo") === "manual" ? "manual" : "auto"; } catch (e) { return "auto"; }
+})();
+let orgEditando = false;
+const orgBorrador = new Map();          // id -> {x, y} cambios sin guardar
+let orgConectar = null;                 // null | { origen: id | null }
+let orgVerRelaciones = true;
+const orgCam = { x: 0, y: 0, z: 1, ajustada: false };
+let orgRender = null;                   // último render: visibles, tamaños, posiciones
+let orgGesto = null;                    // arrastre en curso (pan o casilla)
+let orgSuprimirClick = false;
+
+const colorValidoOrg = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
+const limitarOrg = (v, min, max) => Math.min(max, Math.max(min, v));
+
+function tipoVinculoOrg(id) {
+  return orgTipos.find(t => t.id === id) || orgTipos[0] || ORG_TIPO_DEFECTO;
+}
+
+function trazoOrg(tipo, resolver) {
+  return {
+    color: colorValidoOrg(tipo.color) ? tipo.color : resolver("--line"),
+    grosor: limitarOrg(Number(tipo.grosor) || 2, 1, 6),
+    dash: ORG_DASH[tipo.estilo] || ""
+  };
+}
+
+function estiloTrazoOrg(t) {
+  return `stroke:${t.color};stroke-width:${t.grosor};${t.dash ? `stroke-dasharray:${t.dash};` : ""}`;
+}
+
+function muestraLineaOrg(tipo, ancho = 34) {
+  const t = trazoOrg(tipo, v => `var(${v})`);
+  return `<line x1="2" y1="5" x2="${ancho - 2}" y2="5" fill="none" stroke-linecap="round" style="${estiloTrazoOrg(t)}"/>`;
+}
+
+function opcionesPaletaOrg(valor) {
+  return ORG_PALETA.map(([v, n]) => `<option value="${v}" ${v === (valor || "") ? "selected" : ""}>${n}</option>`).join("");
+}
+
+function opcionesTiposOrg(valor) {
+  return orgTipos.map(t => `<option value="${t.id}" ${t.id === valor ? "selected" : ""}>${escaparHTML(t.nombre)}</option>`).join("");
+}
+
+// ---------- Visibilidad y acomodo automático ----------
+function nodosVisiblesOrg(buscando) {
+  const vis = [];
+  const visitar = (n) => {
+    vis.push(n);
+    if (buscando || !orgColapsados.has(n.id)) hijosOrg(n.id).forEach(visitar);
+  };
+  raicesOrg().forEach(visitar);
+  return vis;
+}
+
+function calcularLayoutAutoOrg(visibles, tam) {
+  const set = new Set(visibles.map(n => n.id));
+  const hijosVis = (id) => hijosOrg(id).filter(h => set.has(h.id));
+  const esLateral = (n) => orgV2 && n.posicion === "lateral" && n.parent_id && set.has(n.parent_id);
+  const ext = new Map();
+
+  // Ancho de cada sub-árbol, separado en extensión izquierda (L) y derecha (R) desde el centro de la casilla
+  const medir = (n) => {
+    const w = tam.get(n.id).w;
+    const hijos = hijosVis(n.id);
+    const norm = hijos.filter(h => !esLateral(h));
+    const lat = hijos.filter(esLateral);
+    const anchoDe = (lista) => lista.reduce((s, h) => s + medir(h), 0) + ORG_GAP_X * Math.max(0, lista.length - 1);
+    const wNorm = anchoDe(norm);
+    const der = lat.filter((_, i) => i % 2 === 0);
+    const izq = lat.filter((_, i) => i % 2 === 1);
+    const base = (lista) => (lista.some(h => hijosVis(h.id).length) ? Math.max(w / 2, wNorm / 2) : w / 2) + ORG_GAP_X;
+    const L = Math.max(w / 2, wNorm / 2, izq.length ? base(izq) + anchoDe(izq) : 0);
+    const R = Math.max(w / 2, wNorm / 2, der.length ? base(der) + anchoDe(der) : 0);
+    ext.set(n.id, { L, R, norm, der, izq, wNorm, base });
+    return L + R;
+  };
+
+  const pos = new Map();
+  const ubicar = (n, cx, y) => {
+    const { w, h } = tam.get(n.id);
+    const e = ext.get(n.id);
+    pos.set(n.id, { x: cx - w / 2, y });
+
+    let yHijos = y + h + ORG_GAP_Y;
+    const laterales = [...e.der, ...e.izq];
+    if (laterales.length) {
+      // Fila "staff": entre la casilla y sus subordinados directos, a los costados del tronco
+      const yStaff = y + h + ORG_GAP_Y * 0.55;
+      const altoStaff = Math.max(...laterales.map(l => tam.get(l.id).h));
+      const colocar = (lista, signo) => {
+        let cursor = e.base(lista);
+        lista.forEach(l => {
+          const el = ext.get(l.id);
+          ubicar(l, signo > 0 ? cx + cursor + el.L : cx - cursor - el.R, yStaff);
+          cursor += el.L + el.R + ORG_GAP_X;
+        });
+      };
+      colocar(e.der, 1);
+      colocar(e.izq, -1);
+      yHijos = yStaff + altoStaff + ORG_GAP_Y * 0.55;
+    }
+
+    let x = cx - e.wNorm / 2;
+    e.norm.forEach(c => {
+      const ec = ext.get(c.id);
+      ubicar(c, x + ec.L, yHijos);
+      x += ec.L + ec.R + ORG_GAP_X;
+    });
+  };
+
+  let x = 0;
+  visibles.filter(n => !n.parent_id || !set.has(n.parent_id)).forEach(r => {
+    medir(r);
+    const e = ext.get(r.id);
+    ubicar(r, x + e.L, 0);
+    x += e.L + e.R + ORG_GAP_X * 2;
+  });
+  return pos;
+}
+
+// Acomodo personalizado: borrador > posición guardada > relativo a su superior > automático
+function posicionesManualOrg(visibles, auto) {
+  const set = new Set(visibles.map(n => n.id));
+  const pos = new Map();
+  const calc = (n) => {
+    if (pos.has(n.id)) return pos.get(n.id);
+    let p;
+    if (orgBorrador.has(n.id)) p = { ...orgBorrador.get(n.id) };
+    else if (n.pos_x !== null && n.pos_x !== undefined && n.pos_y !== null && n.pos_y !== undefined) p = { x: Number(n.pos_x), y: Number(n.pos_y) };
+    else if (n.parent_id && set.has(n.parent_id)) {
+      const pp = calc(obtenerNodoOrg(n.parent_id));
+      const a = auto.get(n.id);
+      const ap = auto.get(n.parent_id);
+      p = { x: pp.x + a.x - ap.x, y: pp.y + a.y - ap.y };
+    } else p = { ...auto.get(n.id) };
+    pos.set(n.id, p);
+    return p;
+  };
+  visibles.forEach(calc);
+  return pos;
+}
+
+// ---------- Render del lienzo ----------
+function htmlNodoOrg(nodo, texto, buscando) {
+  const hijos = hijosOrg(nodo.id);
+  const colapsado = !buscando && orgColapsados.has(nodo.id);
+  const persona = textoPersona(nodo);
+  const clases = ["org-nodo", `tipo-${nodo.tipo}`];
+  if (nodo.id === orgNodoActivoId) clases.push("selected");
+  if (buscando) clases.push(coincideBusquedaOrg(nodo, texto) ? "coincide" : "atenuado");
+  if (orgEditando) clases.push("editable");
+  if (orgConectar && orgConectar.origen === nodo.id) clases.push("conectar-origen");
+
+  let pie = "";
+  if (nodo.tipo === "area") {
+    const integrantes = descendientesOrg(nodo.id).filter(x => x.tipo === "puesto").length;
+    pie = `<span class="cat-badge badge-otro">${integrantes} ${integrantes === 1 ? "puesto" : "puestos"}</span>`;
+  } else {
+    pie = `<span class="cat-badge badge-${nodo.estado.toLowerCase()}">${escaparHTML(nodo.estado)}</span>`;
+    if (nodo.modalidad) pie += `<span class="cat-badge badge-otro">${escaparHTML(nodo.modalidad)}</span>`;
+  }
+
+  const controles = [];
+  if (esAdmin && !orgEditando && !orgConectar) controles.push(`<button type="button" class="org-btn-circulo agregar" data-agregar="${nodo.id}" title="Agregar subordinado">+</button>`);
+  if (hijos.length && !buscando) controles.push(`<button type="button" class="org-btn-circulo" data-colapsar="${nodo.id}" title="${colapsado ? "Expandir" : "Contraer"}">${colapsado ? hijos.length : "−"}</button>`);
+
+  const personaHtml = nodo.tipo === "area" && !nodo.persona
+    ? ""
+    : `<div class="org-nodo-persona ${persona.clase}">${escaparHTML(persona.texto)}</div>`;
+  const estilo = orgV2 && colorValidoOrg(nodo.color) ? ` style="--nodo-acento:${nodo.color}"` : "";
+
+  return `
+    <div class="${clases.join(" ")}${estilo ? " con-acento" : ""}" data-nodo="${nodo.id}" tabindex="0" role="button"${estilo}>
+      <div class="org-nodo-cargo">${escaparHTML(nodo.nombre)}</div>
+      ${personaHtml}
+      <div class="org-nodo-pie">${pie}</div>
+      ${controles.length ? `<div class="org-nodo-controles">${controles.join("")}</div>` : ""}
+    </div>`;
+}
+
 function renderizarArbolOrg() {
   if (orgNodos.length === 0) {
+    orgRender = null;
     orgArbol.innerHTML = `
       <div class="org-vacio">
         <strong>Aún no hay organigrama registrado.</strong>
@@ -3439,50 +3741,312 @@ function renderizarArbolOrg() {
     return;
   }
 
+  // Si la pestaña no está visible no se puede medir: se dibuja al abrirla
+  if (!orgArbol.offsetParent) return;
+
   const texto = buscadorOrg.value.toLowerCase().trim();
   const buscando = texto.length > 0;
+  const visibles = nodosVisiblesOrg(buscando);
 
-  const htmlNodo = (nodo) => {
-    const hijos = hijosOrg(nodo.id);
-    const colapsado = !buscando && orgColapsados.has(nodo.id);
-    const persona = textoPersona(nodo);
-    const clases = ["org-nodo", `tipo-${nodo.tipo}`];
-    if (nodo.id === orgNodoActivoId) clases.push("selected");
-    if (buscando) clases.push(coincideBusquedaOrg(nodo, texto) ? "coincide" : "atenuado");
+  let stage = orgArbol.querySelector(".org-stage");
+  if (!stage) {
+    orgArbol.innerHTML = `
+      <div class="org-stage">
+        <svg class="org-lineas" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="org-capa-nodos"></div>
+        <svg class="org-lineas org-lineas-rel" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>`;
+    stage = orgArbol.querySelector(".org-stage");
+  }
+  const capa = stage.querySelector(".org-capa-nodos");
+  capa.innerHTML = visibles.map(n => htmlNodoOrg(n, texto, buscando)).join("");
 
-    let pie = "";
-    if (nodo.tipo === "area") {
-      const integrantes = descendientesOrg(nodo.id).filter(x => x.tipo === "puesto").length;
-      pie = `<span class="cat-badge badge-otro">${integrantes} ${integrantes === 1 ? "puesto" : "puestos"}</span>`;
-    } else {
-      pie = `<span class="cat-badge badge-${nodo.estado.toLowerCase()}">${escaparHTML(nodo.estado)}</span>`;
-      if (nodo.modalidad) pie += `<span class="cat-badge badge-otro">${escaparHTML(nodo.modalidad)}</span>`;
-    }
+  const tam = new Map();
+  capa.querySelectorAll("[data-nodo]").forEach(el => {
+    const nodo = obtenerNodoOrg(el.dataset.nodo);
+    tam.set(nodo.id, { w: el.offsetWidth || (nodo.tipo === "jefatura" ? 200 : 178), h: el.offsetHeight || 70 });
+  });
 
-    const controles = [];
-    if (esAdmin) controles.push(`<button type="button" class="org-btn-circulo agregar" data-agregar="${nodo.id}" title="Agregar subordinado">+</button>`);
-    if (hijos.length) controles.push(`<button type="button" class="org-btn-circulo" data-colapsar="${nodo.id}" title="${colapsado ? "Expandir" : "Contraer"}">${colapsado ? hijos.length : "−"}</button>`);
+  const auto = calcularLayoutAutoOrg(visibles, tam);
+  const pos = orgModo === "manual" ? posicionesManualOrg(visibles, auto) : auto;
+  orgRender = { visibles, tam, auto, pos, offset: { x: 0, y: 0 }, tamStage: { ancho: 0, alto: 0 } };
 
-    const personaHtml = nodo.tipo === "area" && !nodo.persona
-      ? ""
-      : `<div class="org-nodo-persona ${persona.clase}">${escaparHTML(persona.texto)}</div>`;
-
-    return `
-      <li class="${colapsado ? "colapsado" : ""}">
-        <div class="${clases.join(" ")}" data-nodo="${nodo.id}" tabindex="0" role="button">
-          <div class="org-nodo-cargo">${escaparHTML(nodo.nombre)}</div>
-          ${personaHtml}
-          <div class="org-nodo-pie">${pie}</div>
-          ${controles.length ? `<div class="org-nodo-controles">${controles.join("")}</div>` : ""}
-        </div>
-        ${hijos.length ? `<ul>${hijos.map(htmlNodo).join("")}</ul>` : ""}
-      </li>`;
-  };
-
-  orgArbol.innerHTML = `<ul>${raicesOrg().map(htmlNodo).join("")}</ul>`;
+  aplicarPosicionesOrg(false);
+  dibujarLineasOrg();
+  if (!orgCam.ajustada) ajustarVistaOrg();
+  else aplicarCamaraOrg();
 }
 
+function aplicarPosicionesOrg(mantenerOffset) {
+  const { visibles, pos, tam } = orgRender;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  visibles.forEach(n => {
+    const p = pos.get(n.id), t = tam.get(n.id);
+    minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + t.w); maxY = Math.max(maxY, p.y + t.h);
+  });
+  if (!mantenerOffset) orgRender.offset = { x: ORG_PAD - minX, y: ORG_PAD - minY };
+  const o = orgRender.offset;
+  orgRender.tamStage = { ancho: maxX + o.x + ORG_PAD, alto: maxY + o.y + ORG_PAD };
+  orgRender.limites = { x: minX + o.x - ORG_PAD, y: minY + o.y - ORG_PAD, ancho: maxX - minX + ORG_PAD * 2, alto: maxY - minY + ORG_PAD * 2 };
+
+  const stage = orgArbol.querySelector(".org-stage");
+  stage.style.width = `${orgRender.tamStage.ancho}px`;
+  stage.style.height = `${orgRender.tamStage.alto}px`;
+  stage.querySelectorAll("[data-nodo]").forEach(el => {
+    const p = pos.get(Number(el.dataset.nodo));
+    el.style.left = `${p.x + o.x}px`;
+    el.style.top = `${p.y + o.y}px`;
+  });
+}
+
+function rectOrg(id) {
+  const p = orgRender.pos.get(id), t = orgRender.tam.get(id), o = orgRender.offset;
+  return { x: p.x + o.x, y: p.y + o.y, w: t.w, h: t.h };
+}
+
+function caminoJerarquicoOrg(a, b, lateral) {
+  const ax = a.x + a.w / 2, ay = a.y + a.h;
+  const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+  if (lateral && bcy > ay) {
+    const bx = bcx < ax ? b.x + b.w : b.x;
+    return `M${ax},${ay} V${bcy} H${bx}`;
+  }
+  if (b.y > ay + 12) {
+    const my = b.y - Math.min(ORG_GAP_Y / 2, (b.y - ay) / 2);
+    return `M${ax},${ay} V${my} H${bcx} V${b.y}`;
+  }
+  // La subordinada no está debajo (diseño personalizado): se conecta por los costados
+  const derecha = bcx >= ax;
+  const sx = derecha ? a.x + a.w : a.x, sy = a.y + a.h / 2;
+  const ex = derecha ? b.x : b.x + b.w;
+  const mx = (sx + ex) / 2;
+  return `M${sx},${sy} H${mx} V${bcy} H${ex}`;
+}
+
+function caminoRelacionOrg(a, b) {
+  const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
+  const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+  const dx = bcx - acx, dy = bcy - acy;
+  let p1, p2, c1, c2;
+  if (Math.abs(dy) < Math.min(a.h, b.h) * 0.75) {
+    // Misma fila: arco por debajo para no cruzar las casillas intermedias
+    p1 = { x: acx, y: a.y + a.h };
+    p2 = { x: bcx, y: b.y + b.h };
+    const k = 34 + Math.abs(dx) * 0.12;
+    const yBase = Math.max(p1.y, p2.y) + k;
+    c1 = { x: p1.x, y: yBase };
+    c2 = { x: p2.x, y: yBase };
+  } else if (Math.abs(dy) > Math.abs(dx) * 0.6) {
+    const s = Math.sign(dy) || 1;
+    p1 = { x: acx, y: s > 0 ? a.y + a.h : a.y };
+    p2 = { x: bcx, y: s > 0 ? b.y : b.y + b.h };
+    const k = Math.max(36, Math.abs(p2.y - p1.y) / 2);
+    c1 = { x: p1.x, y: p1.y + s * k };
+    c2 = { x: p2.x, y: p2.y - s * k };
+  } else {
+    const s = Math.sign(dx) || 1;
+    p1 = { x: s > 0 ? a.x + a.w : a.x, y: acy };
+    p2 = { x: s > 0 ? b.x : b.x + b.w, y: bcy };
+    const k = Math.max(36, Math.abs(p2.x - p1.x) / 2);
+    c1 = { x: p1.x + s * k, y: p1.y };
+    c2 = { x: p2.x - s * k, y: p2.y };
+  }
+  const mid = {
+    x: (p1.x + 3 * c1.x + 3 * c2.x + p2.x) / 8,
+    y: (p1.y + 3 * c1.y + 3 * c2.y + p2.y) / 8
+  };
+  return { d: `M${p1.x},${p1.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}`, mid };
+}
+
+// Genera el SVG de líneas. resolver() convierte un token (--line) en color:
+// en pantalla usa var(--token) para seguir el tema; al exportar, el color real.
+function svgLineasOrg(resolver) {
+  const set = new Set(orgRender.visibles.map(n => n.id));
+  const marcadores = new Map();
+  const marcador = (color) => {
+    const key = color.replace(/[^a-z0-9]/gi, "");
+    marcadores.set(key, color);
+    return `org-flecha-${key}`;
+  };
+  const lineas = [];
+
+  orgRender.visibles.forEach(n => {
+    if (!n.parent_id || !set.has(n.parent_id)) return;
+    if (orgV2 && n.posicion === "sin_linea") return;
+    const tipo = tipoVinculoOrg(n.vinculo_tipo_id);
+    const t = trazoOrg(tipo, resolver);
+    const d = caminoJerarquicoOrg(rectOrg(n.parent_id), rectOrg(n.id), orgV2 && n.posicion === "lateral");
+    lineas.push({
+      capa: tipo.estilo === "continua" ? 1 : 0,
+      html: `<path d="${d}" fill="none" stroke-linecap="round" stroke-linejoin="round" style="${estiloTrazoOrg(t)}"${tipo.flecha ? ` marker-end="url(#${marcador(t.color)})"` : ""}/>`
+    });
+  });
+
+  const relaciones = [];
+  if (orgV2 && orgVerRelaciones) {
+    orgRelaciones.forEach(r => {
+      if (!set.has(r.origen_id) || !set.has(r.destino_id)) return;
+      const tipo = tipoVinculoOrg(r.tipo_id);
+      const t = trazoOrg(tipo, resolver);
+      const { d, mid } = caminoRelacionOrg(rectOrg(r.origen_id), rectOrg(r.destino_id));
+      const etiqueta = r.etiqueta
+        ? `<text x="${mid.x}" y="${mid.y}" text-anchor="middle" dominant-baseline="middle" font-size="11" font-family="Inter, 'Segoe UI', Arial, sans-serif" paint-order="stroke" style="fill:${resolver("--text-muted")};stroke:${resolver("--surface")};stroke-width:4px;stroke-linejoin:round">${escaparHTML(r.etiqueta)}</text>`
+        : "";
+      relaciones.push(`
+        <g class="org-relacion" data-relacion="${r.id}">
+          <path class="org-relacion-hit" d="${d}" fill="none"/>
+          <path d="${d}" fill="none" stroke-linecap="round" style="${estiloTrazoOrg(t)}"${tipo.flecha ? ` marker-end="url(#${marcador(t.color)})"` : ""}/>
+          ${etiqueta}
+        </g>`);
+    });
+  }
+
+  const defs = [...marcadores].map(([key, color]) => `
+    <marker id="org-flecha-${key}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill:${color}"/>
+    </marker>`).join("");
+
+  return {
+    jerarquia: `<defs>${defs}</defs>${lineas.sort((a, b) => a.capa - b.capa).map(l => l.html).join("")}`,
+    relaciones: `<defs>${defs}</defs>${relaciones.join("")}`
+  };
+}
+
+function dibujarLineasOrg() {
+  const svg = orgArbol.querySelector(".org-lineas");
+  const svgRel = orgArbol.querySelector(".org-lineas-rel");
+  if (!svg || !orgRender) return;
+  const capas = svgLineasOrg(v => `var(${v})`);
+  [svg, svgRel].forEach(s => {
+    s.setAttribute("width", orgRender.tamStage.ancho);
+    s.setAttribute("height", orgRender.tamStage.alto);
+  });
+  svg.innerHTML = capas.jerarquia;
+  svgRel.innerHTML = capas.relaciones;
+}
+
+// ---------- Cámara: desplazar y acercar ----------
+function aplicarCamaraOrg() {
+  const stage = orgArbol.querySelector(".org-stage");
+  if (stage) stage.style.transform = `translate(${orgCam.x}px, ${orgCam.y}px) scale(${orgCam.z})`;
+  document.getElementById("org-zoom-nivel").textContent = `${Math.round(orgCam.z * 100)}%`;
+}
+
+function ajustarVistaOrg() {
+  if (!orgRender) return;
+  const vw = orgArbol.clientWidth, vh = orgArbol.clientHeight;
+  if (!vw || !vh) return;
+  const l = orgRender.limites;
+  const z = limitarOrg(Math.min((vw - 16) / l.ancho, (vh - 16) / l.alto, 1), 0.2, 1);
+  orgCam.z = z;
+  orgCam.x = (vw - l.ancho * z) / 2 - l.x * z;
+  orgCam.y = Math.max(8, (vh - l.alto * z) / 2) - l.y * z;
+  orgCam.ajustada = true;
+  aplicarCamaraOrg();
+}
+
+function zoomOrg(factor, cx, cy) {
+  const z = limitarOrg(orgCam.z * factor, 0.2, 2);
+  if (cx === undefined) { cx = orgArbol.clientWidth / 2; cy = orgArbol.clientHeight / 2; }
+  orgCam.x = cx - (cx - orgCam.x) * (z / orgCam.z);
+  orgCam.y = cy - (cy - orgCam.y) * (z / orgCam.z);
+  orgCam.z = z;
+  aplicarCamaraOrg();
+}
+
+document.getElementById("btn-org-zoom-mas").addEventListener("click", () => zoomOrg(1.2));
+document.getElementById("btn-org-zoom-menos").addEventListener("click", () => zoomOrg(1 / 1.2));
+document.getElementById("btn-org-ajustar").addEventListener("click", ajustarVistaOrg);
+
+orgArbol.addEventListener("wheel", (e) => {
+  if (!orgRender) return;
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) {
+    const r = orgArbol.getBoundingClientRect();
+    zoomOrg(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top);
+  } else {
+    orgCam.x -= e.deltaX;
+    orgCam.y -= e.deltaY;
+    aplicarCamaraOrg();
+  }
+}, { passive: false });
+
+orgArbol.addEventListener("pointerdown", (e) => {
+  if (!orgRender || e.button !== 0) return;
+  orgSuprimirClick = false;
+  if (e.target.closest("button, a, input, select, textarea")) return;
+  const nodoEl = e.target.closest("[data-nodo]");
+
+  if (orgEditando && nodoEl) {
+    // Mover una casilla (con sus subordinadas visibles, salvo que se mantenga Alt)
+    const id = Number(nodoEl.dataset.nodo);
+    const visibles = new Set(orgRender.visibles.map(n => n.id));
+    const ids = e.altKey ? [id] : [id, ...descendientesOrg(id).map(d => d.id).filter(x => visibles.has(x))];
+    orgGesto = {
+      tipo: "nodo", sx: e.clientX, sy: e.clientY, movido: false, pointerId: e.pointerId,
+      inicio: new Map(ids.map(x => [x, { ...orgRender.pos.get(x) }]))
+    };
+  } else if (!e.target.closest(".org-relacion")) {
+    orgGesto = { tipo: "pan", sx: e.clientX, sy: e.clientY, cx: orgCam.x, cy: orgCam.y, movido: false, pointerId: e.pointerId };
+  }
+});
+
+orgArbol.addEventListener("pointermove", (e) => {
+  if (!orgGesto || e.pointerId !== orgGesto.pointerId) return;
+  const dx = e.clientX - orgGesto.sx, dy = e.clientY - orgGesto.sy;
+  if (!orgGesto.movido) {
+    if (Math.hypot(dx, dy) < 4) return;
+    orgGesto.movido = true;
+    orgArbol.setPointerCapture(e.pointerId);
+    orgArbol.classList.add(orgGesto.tipo === "pan" ? "desplazando" : "moviendo");
+  }
+
+  if (orgGesto.tipo === "pan") {
+    orgCam.x = orgGesto.cx + dx;
+    orgCam.y = orgGesto.cy + dy;
+    aplicarCamaraOrg();
+    return;
+  }
+
+  const ddx = dx / orgCam.z, ddy = dy / orgCam.z;
+  const ajustar = (v) => Math.round(v / ORG_GRID) * ORG_GRID;
+  const o = orgRender.offset;
+  orgGesto.inicio.forEach((p0, id) => {
+    const p = { x: ajustar(p0.x + ddx), y: ajustar(p0.y + ddy) };
+    orgRender.pos.set(id, p);
+    orgBorrador.set(id, p);
+    const el = orgArbol.querySelector(`[data-nodo="${id}"]`);
+    if (el) {
+      el.style.left = `${p.x + o.x}px`;
+      el.style.top = `${p.y + o.y}px`;
+    }
+  });
+  dibujarLineasOrg();
+  actualizarBarraOrg();
+});
+
+function terminarGestoOrg(e) {
+  if (!orgGesto || e.pointerId !== orgGesto.pointerId) return;
+  if (orgGesto.movido) {
+    orgSuprimirClick = true;
+    if (orgGesto.tipo === "nodo") {
+      // Recalcula los límites del escenario sin mover la vista
+      aplicarPosicionesOrg(true);
+      dibujarLineasOrg();
+    }
+  }
+  orgArbol.classList.remove("desplazando", "moviendo");
+  orgGesto = null;
+}
+orgArbol.addEventListener("pointerup", terminarGestoOrg);
+orgArbol.addEventListener("pointercancel", terminarGestoOrg);
+
 orgArbol.addEventListener("click", (e) => {
+  if (orgSuprimirClick) {
+    orgSuprimirClick = false;
+    return;
+  }
   const agregar = e.target.closest("[data-agregar]");
   if (agregar) {
     e.stopPropagation();
@@ -3498,16 +4062,483 @@ orgArbol.addEventListener("click", (e) => {
     renderizarArbolOrg();
     return;
   }
+  const relacion = e.target.closest("[data-relacion]");
+  if (relacion && esAdmin && !orgEditando) {
+    const rel = orgRelaciones.find(r => r.id === Number(relacion.dataset.relacion));
+    if (rel) abrirModalRelacionOrg(rel);
+    return;
+  }
   const nodoEl = e.target.closest("[data-nodo]");
-  if (nodoEl) seleccionarNodoOrg(Number(nodoEl.dataset.nodo));
+  if (!nodoEl) return;
+  const id = Number(nodoEl.dataset.nodo);
+
+  if (orgConectar) {
+    if (!orgConectar.origen) {
+      orgConectar.origen = id;
+      actualizarBarraOrg();
+      renderizarArbolOrg();
+    } else if (orgConectar.origen !== id) {
+      const origen = orgConectar.origen;
+      orgConectar = null;
+      actualizarBarraOrg();
+      renderizarArbolOrg();
+      abrirModalRelacionOrg(null, origen, id);
+    }
+    return;
+  }
+  seleccionarNodoOrg(id);
 });
 
 orgArbol.addEventListener("keydown", (e) => {
   const nodoEl = e.target.closest("[data-nodo]");
   if (nodoEl && e.target === nodoEl && (e.key === "Enter" || e.key === " ")) {
     e.preventDefault();
-    seleccionarNodoOrg(Number(nodoEl.dataset.nodo));
+    nodoEl.click();
   }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && orgConectar) {
+    orgConectar = null;
+    actualizarBarraOrg();
+    renderizarArbolOrg();
+  }
+});
+
+// ---------- Modo automático / personalizado y edición de diseño ----------
+function actualizarSelectorModoOrg() {
+  document.querySelectorAll("#org-selector-modo .chip-filter").forEach(b => {
+    b.classList.toggle("active", b.dataset.modo === orgModo);
+    if (b.dataset.modo === "manual") b.disabled = !orgV2;
+  });
+}
+
+function hayCambiosDisenoOrg() {
+  return orgEditando && orgBorrador.size > 0;
+}
+
+function cambiarModoOrg(modo) {
+  if (modo === orgModo) return true;
+  if (modo === "manual" && !orgV2) return false;
+  if (hayCambiosDisenoOrg() && !confirm("Tienes cambios de diseño sin guardar. ¿Descartarlos?")) return false;
+  orgEditando = false;
+  orgBorrador.clear();
+  orgModo = modo;
+  try { localStorage.setItem("rntam-org-modo", modo); } catch (e) {}
+  orgCam.ajustada = false;
+  actualizarSelectorModoOrg();
+  actualizarBarraOrg();
+  renderizarArbolOrg();
+  return true;
+}
+
+document.getElementById("org-selector-modo").addEventListener("click", (e) => {
+  const modo = e.target.dataset.modo;
+  if (modo) cambiarModoOrg(modo);
+});
+
+function actualizarBarraOrg() {
+  const barra = document.getElementById("org-barra-contexto");
+  barra.classList.toggle("hidden", !orgEditando && !orgConectar);
+  ["btn-org-desde-auto", "btn-org-descartar", "btn-org-guardar-diseno"].forEach(id =>
+    document.getElementById(id).classList.toggle("hidden", !orgEditando));
+  document.getElementById("btn-org-cancelar-conectar").classList.toggle("hidden", !orgConectar);
+  document.getElementById("btn-org-guardar-diseno").disabled = orgBorrador.size === 0;
+  document.getElementById("btn-org-editar-diseno").classList.toggle("activo", orgEditando);
+  document.getElementById("btn-org-conectar").classList.toggle("activo", Boolean(orgConectar));
+  orgArbol.classList.toggle("editando", orgEditando);
+  orgArbol.classList.toggle("conectando", Boolean(orgConectar));
+
+  let texto = "";
+  if (orgConectar) {
+    const origen = obtenerNodoOrg(orgConectar.origen);
+    texto = origen
+      ? `Origen: «${origen.nombre}». Ahora haz clic en la casilla de destino.`
+      : "Conectar: haz clic en la casilla de origen de la relación (Esc para cancelar).";
+  } else if (orgEditando) {
+    const n = orgBorrador.size;
+    texto = "Editando el diseño personalizado: arrastra las casillas (se mueven con sus subordinadas; mantén Alt para mover solo una). "
+      + (n ? `${n} ${n === 1 ? "casilla movida" : "casillas movidas"} sin guardar.` : "Aún no hay cambios.");
+  }
+  document.getElementById("org-barra-texto").textContent = texto;
+}
+
+document.getElementById("btn-org-editar-diseno").addEventListener("click", () => {
+  if (!esAdmin || !orgV2) return;
+  if (orgEditando) {
+    if (hayCambiosDisenoOrg() && !confirm("¿Salir de la edición y descartar los cambios sin guardar?")) return;
+    orgEditando = false;
+    orgBorrador.clear();
+  } else {
+    if (orgModo !== "manual" && !cambiarModoOrg("manual")) return;
+    orgConectar = null;
+    orgEditando = true;
+  }
+  actualizarBarraOrg();
+  renderizarArbolOrg();
+});
+
+document.getElementById("btn-org-desde-auto").addEventListener("click", () => {
+  if (!orgRender) return;
+  if (!confirm("Se reemplazará la ubicación de todas las casillas visibles por el acomodo automático (sin guardar todavía). ¿Continuar?")) return;
+  orgRender.visibles.forEach(n => orgBorrador.set(n.id, { ...orgRender.auto.get(n.id) }));
+  orgCam.ajustada = false;
+  actualizarBarraOrg();
+  renderizarArbolOrg();
+});
+
+document.getElementById("btn-org-descartar").addEventListener("click", () => {
+  if (hayCambiosDisenoOrg() && !confirm("¿Descartar los cambios de diseño sin guardar?")) return;
+  orgEditando = false;
+  orgBorrador.clear();
+  actualizarBarraOrg();
+  renderizarArbolOrg();
+});
+
+document.getElementById("btn-org-guardar-diseno").addEventListener("click", async () => {
+  if (!esAdmin || !orgV2 || !orgRender) return;
+  const btn = document.getElementById("btn-org-guardar-diseno");
+  // Se guardan todas las casillas visibles cuya posición cambió o nunca se había guardado
+  const cambios = orgRender.visibles
+    .map(n => ({ n, p: orgRender.pos.get(n.id) }))
+    .map(({ n, p }) => ({ n, x: Math.round(p.x), y: Math.round(p.y) }))
+    .filter(({ n, x, y }) => Number(n.pos_x) !== x || Number(n.pos_y) !== y || n.pos_x === null);
+
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  const resultados = await Promise.all(cambios.map(({ n, x, y }) =>
+    db.from("org_nodos").update({ pos_x: x, pos_y: y }).eq("id", n.id)));
+  btn.textContent = "Guardar diseño";
+  const error = resultados.find(r => r.error)?.error;
+  if (error) {
+    btn.disabled = false;
+    alert("No se pudo guardar el diseño completo: " + error.message);
+    return;
+  }
+  orgEditando = false;
+  orgBorrador.clear();
+  actualizarBarraOrg();
+  await cargarOrganigrama();
+});
+
+// ---------- Conectar casillas (relaciones adicionales) ----------
+document.getElementById("btn-org-conectar").addEventListener("click", () => {
+  if (!esAdmin || !orgV2) return;
+  if (hayCambiosDisenoOrg()) {
+    alert("Guarda o descarta primero los cambios de diseño.");
+    return;
+  }
+  orgEditando = false;
+  orgBorrador.clear();
+  orgConectar = orgConectar ? null : { origen: null };
+  actualizarBarraOrg();
+  renderizarArbolOrg();
+});
+
+document.getElementById("btn-org-cancelar-conectar").addEventListener("click", () => {
+  orgConectar = null;
+  actualizarBarraOrg();
+  renderizarArbolOrg();
+});
+
+document.getElementById("org-ver-relaciones").addEventListener("change", (e) => {
+  orgVerRelaciones = e.target.checked;
+  if (orgRender) dibujarLineasOrg();
+});
+
+// ---------- Leyenda ----------
+function renderizarLeyendaOrg() {
+  const lineas = orgV2
+    ? orgTipos.map(t => `<span class="org-leyenda-linea"><svg width="34" height="10" viewBox="0 0 34 10" aria-hidden="true">${muestraLineaOrg(t)}</svg>${escaparHTML(t.nombre)}</span>`).join("")
+    : "";
+  document.getElementById("org-leyenda").innerHTML = `
+    <span><i class="dot org-dot-jefatura"></i>Jefatura</span>
+    <span><i class="dot org-dot-area"></i>Área / Unidad</span>
+    <span><i class="dot org-dot-puesto"></i>Puesto</span>
+    <span class="org-leyenda-sep">|</span>
+    <span><i class="dot org-dot-ocupado"></i>Ocupado</span>
+    <span><i class="dot org-dot-encargado"></i>Encargado</span>
+    <span><i class="dot org-dot-vacante"></i>Vacante</span>
+    ${lineas ? `<span class="org-leyenda-sep">|</span>${lineas}` : ""}`;
+}
+
+// ---------- Exportar a PNG ----------
+async function exportarOrganigramaPNG() {
+  if (!orgRender) {
+    alert("Abre la vista de organigrama para exportarlo.");
+    return;
+  }
+  const resolver = (v) => colorTema(v) || "#888888";
+  const { ancho, alto } = orgRender.tamStage;
+  const medidor = document.createElement("canvas").getContext("2d");
+  const fuente = "Inter, 'Segoe UI', Arial, sans-serif";
+
+  const envolver = (texto, maxW, font) => {
+    medidor.font = font;
+    const lineas = [];
+    let actual = "";
+    String(texto).split(/\s+/).forEach(p => {
+      const prueba = actual ? `${actual} ${p}` : p;
+      if (medidor.measureText(prueba).width > maxW && actual) {
+        lineas.push(actual);
+        actual = p;
+      } else actual = prueba;
+    });
+    if (actual) lineas.push(actual);
+    return lineas;
+  };
+
+  const acentoTipo = { jefatura: resolver("--accent"), area: resolver("--c-sky"), puesto: resolver("--line") };
+  const nodos = orgRender.visibles.map(n => {
+    const r = rectOrg(n.id);
+    const acento = orgV2 && colorValidoOrg(n.color) ? n.color : acentoTipo[n.tipo];
+    const fondo = n.tipo === "jefatura" ? resolver("--accent-soft") : n.tipo === "area" ? resolver("--info-bg") : resolver("--surface");
+    const cx = r.x + r.w / 2;
+    let y = r.y + 20;
+    const textos = [];
+    envolver(n.nombre, r.w - 18, `550 12.5px ${fuente}`).forEach(l => {
+      textos.push(`<text x="${cx}" y="${y}" text-anchor="middle" font-family="${fuente}" font-size="12.5" font-weight="550" fill="${resolver("--heading")}">${escaparHTML(l)}</text>`);
+      y += 15;
+    });
+    if (n.tipo !== "area" || n.persona) {
+      const p = textoPersona(n);
+      textos.push(`<text x="${cx}" y="${y + 2}" text-anchor="middle" font-family="${fuente}" font-size="11.5" ${p.clase ? 'font-style="italic"' : ""} fill="${p.clase ? resolver("--danger-fg") : resolver("--text-muted")}">${escaparHTML(p.texto)}</text>`);
+      y += 16;
+    }
+    if (n.tipo !== "area") {
+      textos.push(`<text x="${cx}" y="${y + 4}" text-anchor="middle" font-family="${fuente}" font-size="10" fill="${resolver("--text-faint")}">${escaparHTML(n.estado + (n.modalidad ? " · " + n.modalidad : ""))}</text>`);
+    }
+    return `
+      <g>
+        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10" fill="${fondo}" stroke="${resolver("--border")}"/>
+        <rect x="${r.x + 6}" y="${r.y}" width="${r.w - 12}" height="3.5" rx="1.75" fill="${acento}"/>
+        ${textos.join("")}
+      </g>`;
+  }).join("");
+
+  const capasExport = svgLineasOrg(resolver);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${ancho}" height="${alto}" viewBox="0 0 ${ancho} ${alto}">
+    <rect width="${ancho}" height="${alto}" fill="${resolver("--surface")}"/>
+    ${capasExport.jerarquia}
+    ${nodos}
+    ${capasExport.relaciones}
+  </svg>`;
+
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+  try {
+    const img = new Image();
+    await new Promise((ok, falla) => { img.onload = ok; img.onerror = falla; img.src = url; });
+    const escala = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(ancho * escala);
+    canvas.height = Math.ceil(alto * escala);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(escala, escala);
+    ctx.drawImage(img, 0, 0);
+    const blob = await new Promise(ok => canvas.toBlob(ok, "image/png"));
+    const enlace = document.createElement("a");
+    enlace.href = URL.createObjectURL(blob);
+    enlace.download = `organigrama-rntam-${orgModo === "manual" ? "personalizado" : "automatico"}-${formatearISO(new Date())}.png`;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(enlace.href), 2000);
+  } catch (err) {
+    alert("No se pudo generar la imagen: " + (err?.message || "error desconocido"));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+document.getElementById("btn-org-exportar").addEventListener("click", exportarOrganigramaPNG);
+
+// ---------- Tipos de línea (leyenda editable) ----------
+const modalOrgTipos = document.getElementById("modal-org-tipos");
+
+function renderizarListaTiposOrg() {
+  const lista = document.getElementById("org-tipos-lista");
+  if (orgTipos.length === 0) {
+    lista.innerHTML = `<li class="org-sin-datos">Aún no hay tipos de línea. Agrega el primero abajo.</li>`;
+    return;
+  }
+  lista.innerHTML = orgTipos.map(t => {
+    const usos = orgNodos.filter(n => n.vinculo_tipo_id === t.id).length + orgRelaciones.filter(r => r.tipo_id === t.id).length;
+    return `
+      <li data-tipo="${t.id}">
+        <svg class="org-tipo-muestra" width="48" height="10" viewBox="0 0 48 10" aria-hidden="true">${muestraLineaOrg(t, 48)}</svg>
+        <input type="text" data-campo="nombre" value="${escaparHTML(t.nombre)}" title="Nombre que aparece en la leyenda">
+        <select data-campo="estilo" title="Trazo">
+          ${[["continua", "Continua"], ["rayas", "Rayas"], ["puntos", "Puntos"]].map(([v, n]) => `<option value="${v}" ${v === t.estilo ? "selected" : ""}>${n}</option>`).join("")}
+        </select>
+        <select data-campo="color" title="Color">${opcionesPaletaOrg(t.color)}</select>
+        <select data-campo="grosor" title="Grosor">
+          ${[1, 1.5, 2, 3, 4].map(g => `<option value="${g}" ${Number(t.grosor) === g ? "selected" : ""}>${g}</option>`).join("")}
+        </select>
+        <input type="checkbox" data-campo="flecha" ${t.flecha ? "checked" : ""} title="Mostrar flecha al final">
+        <button type="button" class="btn-delete" data-tipo-eliminar="${t.id}" title="${usos} ${usos === 1 ? "uso" : "usos"}">Eliminar</button>
+      </li>`;
+  }).join("");
+}
+
+document.getElementById("btn-org-tipos").addEventListener("click", () => {
+  if (!esAdmin || !orgV2) return;
+  renderizarListaTiposOrg();
+  modalOrgTipos.classList.remove("hidden");
+});
+
+function cerrarModalOrgTipos() { modalOrgTipos.classList.add("hidden"); }
+document.getElementById("btn-cerrar-org-tipos").addEventListener("click", cerrarModalOrgTipos);
+document.getElementById("btn-ok-org-tipos").addEventListener("click", cerrarModalOrgTipos);
+modalOrgTipos.addEventListener("click", (e) => { if (e.target === modalOrgTipos) cerrarModalOrgTipos(); });
+
+document.getElementById("org-tipos-lista").addEventListener("change", async (e) => {
+  const li = e.target.closest("[data-tipo]");
+  const campo = e.target.dataset.campo;
+  if (!li || !campo || !esAdmin) return;
+  let valor = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+  if (campo === "nombre") {
+    valor = valor.trim();
+    if (!valor) { renderizarListaTiposOrg(); return; }
+  }
+  if (campo === "grosor") valor = Number(valor);
+  const { error } = await db.from("org_tipos_vinculo").update({ [campo]: valor }).eq("id", Number(li.dataset.tipo));
+  if (error) alert("No se pudo actualizar el tipo de línea: " + error.message);
+  await cargarOrganigrama();
+  renderizarListaTiposOrg();
+});
+
+document.getElementById("org-tipos-lista").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.dataset.campo === "nombre") {
+    e.preventDefault();
+    e.target.blur();
+  }
+});
+
+document.getElementById("org-tipos-lista").addEventListener("click", async (e) => {
+  const id = Number(e.target.dataset.tipoEliminar);
+  if (!id || !esAdmin) return;
+  const tipo = orgTipos.find(t => t.id === id);
+  if (!tipo) return;
+  const usos = orgNodos.filter(n => n.vinculo_tipo_id === id).length + orgRelaciones.filter(r => r.tipo_id === id).length;
+  if (!confirm(`¿Eliminar el tipo de línea "${tipo.nombre}"?${usos ? `\nLas ${usos} línea(s) que lo usan pasarán al primer tipo de la lista.` : ""}`)) return;
+  const { error } = await db.from("org_tipos_vinculo").delete().eq("id", id);
+  if (error) alert("No se pudo eliminar: " + error.message);
+  await cargarOrganigrama();
+  renderizarListaTiposOrg();
+});
+
+document.getElementById("form-org-tipo").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+  const input = document.getElementById("org-tipo-nombre");
+  const nombre = input.value.trim();
+  if (!nombre) return;
+  const orden = orgTipos.reduce((m, t) => Math.max(m, t.orden || 0), 0) + 1;
+  const { error } = await db.from("org_tipos_vinculo").insert([{ nombre, estilo: "rayas", orden }]);
+  if (error) {
+    alert("No se pudo agregar: " + error.message);
+    return;
+  }
+  input.value = "";
+  await cargarOrganigrama();
+  renderizarListaTiposOrg();
+});
+
+// ---------- Modal de relación entre casillas ----------
+const modalOrgRelacion = document.getElementById("modal-org-relacion");
+
+function opcionesNodosOrg() {
+  const opciones = [];
+  const recorrer = (lista, nivel) => lista.forEach(x => {
+    opciones.push(`<option value="${x.id}">${"— ".repeat(nivel)}${escaparHTML(x.nombre)}${x.persona ? ` (${escaparHTML(x.persona)})` : ""}</option>`);
+    recorrer(hijosOrg(x.id), nivel + 1);
+  });
+  recorrer(raicesOrg(), 0);
+  return opciones.join("");
+}
+
+function abrirModalRelacionOrg(rel = null, origen = null, destino = null) {
+  if (!esAdmin || !orgV2) return;
+  const opciones = opcionesNodosOrg();
+  document.getElementById("org-relacion-origen").innerHTML = opciones;
+  document.getElementById("org-relacion-destino").innerHTML = opciones;
+  document.getElementById("org-relacion-tipo").innerHTML = opcionesTiposOrg(rel?.tipo_id ?? (orgTipos[1] || orgTipos[0])?.id);
+  document.getElementById("org-relacion-id").value = rel ? rel.id : "";
+  document.getElementById("org-relacion-origen").value = String(rel?.origen_id ?? origen ?? orgNodoActivoId ?? "");
+  document.getElementById("org-relacion-destino").value = String(rel?.destino_id ?? destino ?? "");
+  document.getElementById("org-relacion-etiqueta").value = rel?.etiqueta || "";
+  document.getElementById("modal-org-relacion-titulo").textContent = rel ? "Editar relación" : "Nueva relación";
+  document.getElementById("btn-eliminar-org-relacion").classList.toggle("hidden", !rel);
+  modalOrgRelacion.classList.remove("hidden");
+  document.getElementById("org-relacion-etiqueta").focus();
+}
+
+function cerrarModalRelacionOrg() { modalOrgRelacion.classList.add("hidden"); }
+document.getElementById("btn-cerrar-org-relacion").addEventListener("click", cerrarModalRelacionOrg);
+document.getElementById("btn-cancelar-org-relacion").addEventListener("click", cerrarModalRelacionOrg);
+modalOrgRelacion.addEventListener("click", (e) => { if (e.target === modalOrgRelacion) cerrarModalRelacionOrg(); });
+
+document.getElementById("form-org-relacion").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+  const id = document.getElementById("org-relacion-id").value;
+  const datos = {
+    origen_id: Number(document.getElementById("org-relacion-origen").value),
+    destino_id: Number(document.getElementById("org-relacion-destino").value),
+    tipo_id: Number(document.getElementById("org-relacion-tipo").value) || null,
+    etiqueta: document.getElementById("org-relacion-etiqueta").value.trim()
+  };
+  if (!datos.origen_id || !datos.destino_id || datos.origen_id === datos.destino_id) {
+    alert("Elige dos casillas distintas.");
+    return;
+  }
+  const btn = document.getElementById("btn-submit-org-relacion");
+  btn.disabled = true;
+  const { error } = id
+    ? await db.from("org_relaciones").update(datos).eq("id", Number(id))
+    : await db.from("org_relaciones").insert([datos]);
+  btn.disabled = false;
+  if (error) {
+    alert("No se pudo guardar la relación: " + error.message);
+    return;
+  }
+  cerrarModalRelacionOrg();
+  await cargarOrganigrama();
+});
+
+document.getElementById("btn-eliminar-org-relacion").addEventListener("click", async () => {
+  const id = Number(document.getElementById("org-relacion-id").value);
+  if (!id || !esAdmin || !confirm("¿Eliminar esta relación?")) return;
+  const { error } = await db.from("org_relaciones").delete().eq("id", id);
+  if (error) {
+    alert("No se pudo eliminar: " + error.message);
+    return;
+  }
+  cerrarModalRelacionOrg();
+  await cargarOrganigrama();
+});
+
+// ---------- Reordenar casillas hermanas ----------
+function hermanosOrg(nodo) {
+  const lista = nodo.parent_id && obtenerNodoOrg(nodo.parent_id) ? hijosOrg(nodo.parent_id) : raicesOrg();
+  return lista.filter(h => h.tipo === nodo.tipo);
+}
+
+async function moverHermanoOrg(nodo, dir) {
+  const hermanos = hermanosOrg(nodo);
+  const i = hermanos.findIndex(h => h.id === nodo.id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= hermanos.length) return;
+  [hermanos[i], hermanos[j]] = [hermanos[j], hermanos[i]];
+  const cambios = hermanos.map((h, k) => ({ h, orden: k + 1 })).filter(x => x.h.orden !== x.orden);
+  const res = await Promise.all(cambios.map(x => db.from("org_nodos").update({ orden: x.orden }).eq("id", x.h.id)));
+  const error = res.find(r => r.error)?.error;
+  if (error) alert("No se pudo reordenar: " + error.message);
+  await cargarOrganigrama();
+}
+
+window.addEventListener("resize", () => {
+  if (orgRender && orgArbol.offsetParent && !orgCam.ajustada) ajustarVistaOrg();
 });
 
 buscadorOrg.addEventListener("input", () => {
@@ -3622,6 +4653,8 @@ function renderizarDrawerOrg() {
       ${datos.length ? `<ul class="org-datos">${datos.join("")}</ul>` : `<p class="org-sin-datos">Sin datos de contacto.</p>`}
     </div>
 
+    ${htmlVinculosDrawerOrg(nodo)}
+
     <div class="org-drawer-seccion">
       <h4>Funciones exclusivas</h4>
       ${funciones.length
@@ -3655,6 +4688,11 @@ function renderizarDrawerOrg() {
         <button type="button" class="btn-edit" id="btn-org-editar">Editar</button>
         <button type="button" class="btn-secondary" id="btn-org-subordinado">+ Subordinado</button>
         <button type="button" class="btn-delete" id="btn-org-eliminar">Eliminar</button>
+        ${hermanosOrg(nodo).length > 1 ? `
+          <span class="org-drawer-orden">
+            <button type="button" class="btn-zoom org-btn-icono" data-org-mover="-1" title="Mover antes que su hermana">←</button>
+            <button type="button" class="btn-zoom org-btn-icono" data-org-mover="1" title="Mover después que su hermana">→</button>
+          </span>` : ""}
       </div>` : ""}
   `;
 
@@ -3683,6 +4721,55 @@ function renderizarDrawerOrg() {
 document.getElementById("btn-org-cerrar-drawer").addEventListener("click", () => {
   orgNodoActivoId = null;
   renderizarOrganigrama();
+});
+
+// Sección "Vínculos" del panel lateral (v2)
+function htmlVinculosDrawerOrg(nodo) {
+  if (!orgV2) return "";
+  const e = escaparHTML;
+  const padre = obtenerNodoOrg(nodo.parent_id);
+  const tipo = tipoVinculoOrg(nodo.vinculo_tipo_id);
+  const muestra = (t) => `<svg width="34" height="10" viewBox="0 0 34 10" aria-hidden="true">${muestraLineaOrg(t)}</svg>`;
+
+  const superior = padre
+    ? `<li>${nodo.posicion === "sin_linea" ? "<span class=\"org-sin-datos\">Sin línea visible</span>" : `${muestra(tipo)} ${e(tipo.nombre)}`}
+         <span class="org-vinculo-sub">hacia ${e(padre.nombre)} · ${ETIQUETA_POSICION_ORG[nodo.posicion] || ""}</span></li>`
+    : `<li class="org-sin-datos">Casilla principal (sin superior)</li>`;
+
+  const relaciones = orgRelaciones
+    .filter(r => r.origen_id === nodo.id || r.destino_id === nodo.id)
+    .map(r => {
+      const sale = r.origen_id === nodo.id;
+      const otro = obtenerNodoOrg(sale ? r.destino_id : r.origen_id);
+      if (!otro) return "";
+      const t = tipoVinculoOrg(r.tipo_id);
+      return `<li>${muestra(t)} ${sale ? "→" : "←"} <strong>${e(otro.nombre)}</strong>
+        <span class="org-vinculo-sub">${e(t.nombre)}${r.etiqueta ? ` · ${e(r.etiqueta)}` : ""}</span>
+        ${esAdmin ? `<button type="button" class="btn-link-mini" data-relacion-editar="${r.id}">Editar</button>` : ""}</li>`;
+    }).join("");
+
+  return `
+    <div class="org-drawer-seccion">
+      <h4>Vínculos ${esAdmin ? `<button type="button" class="btn-link-mini" id="btn-org-nueva-relacion">+ Relación</button>` : ""}</h4>
+      <ul class="org-vinculos">${superior}${relaciones}</ul>
+    </div>`;
+}
+
+document.getElementById("org-drawer-contenido").addEventListener("click", (e) => {
+  const nodo = obtenerNodoOrg(orgNodoActivoId);
+  if (!nodo || !esAdmin) return;
+  if (e.target.id === "btn-org-nueva-relacion") {
+    abrirModalRelacionOrg(null, nodo.id);
+    return;
+  }
+  const relId = e.target.dataset.relacionEditar;
+  if (relId) {
+    const rel = orgRelaciones.find(r => r.id === Number(relId));
+    if (rel) abrirModalRelacionOrg(rel);
+    return;
+  }
+  const mover = e.target.dataset.orgMover;
+  if (mover) moverHermanoOrg(nodo, Number(mover));
 });
 
 // Cambiar estado o eliminar entregables desde el drawer
@@ -3816,6 +4903,12 @@ function abrirModalOrgNodo(nodo = null, parentId = null) {
   document.getElementById("org-nodo-telefono").value = nodo?.telefono || "";
   document.getElementById("org-nodo-modalidad").value = nodo?.modalidad || "";
   document.getElementById("org-nodo-funciones").value = nodo?.funciones_exclusivas || "";
+  document.getElementById("org-nodo-campos-v2").classList.toggle("hidden", !orgV2);
+  if (orgV2) {
+    document.getElementById("org-nodo-vinculo").innerHTML = opcionesTiposOrg(nodo?.vinculo_tipo_id ?? orgTipos[0]?.id);
+    document.getElementById("org-nodo-posicion").value = nodo?.posicion || "normal";
+    document.getElementById("org-nodo-color").innerHTML = opcionesPaletaOrg(nodo?.color || "");
+  }
   actualizarEtiquetaNombreOrg();
 
   const contenedor = document.getElementById("org-nodo-procesos");
@@ -3858,6 +4951,11 @@ formOrgNodo.addEventListener("submit", async (e) => {
     funciones_exclusivas: document.getElementById("org-nodo-funciones").value
       .split("\n").map(f => f.trim()).filter(Boolean).join("\n")
   };
+  if (orgV2) {
+    datos.vinculo_tipo_id = Number(document.getElementById("org-nodo-vinculo").value) || null;
+    datos.posicion = document.getElementById("org-nodo-posicion").value;
+    datos.color = document.getElementById("org-nodo-color").value;
+  }
 
   const btn = document.getElementById("btn-submit-org-nodo");
   btn.disabled = true;
