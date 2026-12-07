@@ -72,7 +72,6 @@
         <button class="nav-btn" data-tab="dron360">Dron 360°</button>
         <button class="nav-btn" data-tab="mapas">Mapas</button>
         <button class="nav-btn" data-tab="fondos">Fondos</button>
-        <button class="nav-btn" data-tab="organigrama">Organigrama RNTAM</button>
       </nav>
       <div class="topbar-actions">
         <button id="btn-tema" class="theme-switch" type="button" role="switch" aria-checked="false" aria-label="Modo oscuro" title="Cambiar a modo oscuro">
@@ -689,91 +688,6 @@
             </div>
           </div>
 
-        </div>
-      </section>
-
-      <!-- Pestaña 9: Organigrama RNTAM (diagrama libre en SVG) -->
-      <section id="organigrama" class="tab-content">
-        <div class="panel-card orgd-wrap">
-          <div class="dron-viewer-header orgd-header">
-            <div>
-              <h2>Organigrama RNTAM</h2>
-              <div id="orgd-meta" class="dron-visor-meta">Sin cargos registrados</div>
-            </div>
-            <div class="dron-viewer-actions">
-              <button type="button" id="orgd-zoom-menos" class="btn-zoom orgd-icono" title="Alejar">−</button>
-              <span id="orgd-zoom" class="orgd-zoom">100%</span>
-              <button type="button" id="orgd-zoom-mas" class="btn-zoom orgd-icono" title="Acercar">+</button>
-              <button type="button" id="orgd-ajustar" class="btn-zoom" title="Encajar todo el diagrama">Ajustar</button>
-            </div>
-          </div>
-
-          <div id="orgd-aviso" class="orgd-aviso hidden"></div>
-
-          <!-- Barra de edición (solo Administrador) -->
-          <div id="orgd-toolbar" class="orgd-toolbar hidden" role="toolbar" aria-label="Herramientas de edición del organigrama">
-            <div class="orgd-grupo">
-              <button type="button" class="orgd-tool activo" data-herramienta="seleccionar" title="Seleccionar y mover (V)" aria-label="Seleccionar">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-              </button>
-              <button type="button" class="orgd-tool" data-herramienta="conector" title="Conector: arrastra desde un cuadro o línea (C)" aria-label="Conector">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="19" cy="19" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 7.5V12h14v4.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-              </button>
-              <button type="button" id="orgd-agregar" class="orgd-tool orgd-tool-texto" title="Agregar cuadro (N)">+ Cuadro</button>
-            </div>
-
-            <span class="orgd-sep" aria-hidden="true"></span>
-
-            <div id="orgd-props-nodo" class="orgd-grupo orgd-props hidden">
-              <label class="orgd-prop" title="Color de relleno"><span>Relleno</span><select data-prop="relleno"></select></label>
-              <label class="orgd-prop" title="Color del borde"><span>Borde</span><select data-prop="borde"></select></label>
-              <label class="orgd-prop" title="Estilo del borde"><span>Trazo</span><select data-prop="bordeEstilo"></select></label>
-              <label class="orgd-prop" title="Grosor del borde"><span>Grosor</span><select data-prop="bordeGrosor"></select></label>
-              <label class="orgd-prop" title="Tipografía"><span>Fuente</span><select data-prop="fuente"></select></label>
-              <label class="orgd-prop" title="Tamaño del texto"><span>Tamaño</span><select data-prop="tam"></select></label>
-              <label class="orgd-prop" title="Color del texto"><span>Texto</span><select data-prop="colorTexto"></select></label>
-              <button type="button" class="orgd-tool orgd-negrita" data-prop-toggle="negrita" title="Negrita">B</button>
-            </div>
-
-            <div id="orgd-props-linea" class="orgd-grupo orgd-props hidden">
-              <label class="orgd-prop" title="Forma de la línea"><span>Ruta</span><select data-prop="ruta"></select></label>
-              <label class="orgd-prop" title="Estilo de la línea"><span>Trazo</span><select data-prop="estilo"></select></label>
-              <label class="orgd-prop" title="Color de la línea"><span>Color</span><select data-prop="color"></select></label>
-              <label class="orgd-prop" title="Grosor de la línea"><span>Grosor</span><select data-prop="grosor"></select></label>
-              <label class="orgd-prop" title="Flechas"><span>Flecha</span><select data-prop="flecha"></select></label>
-            </div>
-
-            <span id="orgd-pista" class="orgd-pista">Selecciona un cuadro o una línea para cambiar su estilo. Doble clic en un cuadro para editar su texto.</span>
-
-            <div class="orgd-grupo orgd-acciones">
-              <button type="button" id="orgd-deshacer" class="orgd-tool" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </button>
-              <button type="button" id="orgd-rehacer" class="orgd-tool" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </button>
-              <button type="button" id="orgd-eliminar" class="orgd-tool" title="Eliminar selección (Supr)" aria-label="Eliminar selección">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </button>
-              <button type="button" id="orgd-limpiar" class="btn-delete btn-sm" title="Borrar todo el diagrama">Limpiar todo</button>
-              <span id="orgd-estado" class="orgd-estado">Sin cambios</span>
-              <button type="button" id="orgd-guardar" class="btn-primary btn-sm" title="Guardar (Ctrl+S)">Guardar</button>
-            </div>
-          </div>
-
-          <div id="orgd-lienzo" class="orgd-lienzo" tabindex="0" aria-label="Lienzo del organigrama">
-            <svg id="orgd-svg" xmlns="http://www.w3.org/2000/svg">
-              <defs id="orgd-defs"></defs>
-              <g id="orgd-camara">
-                <g id="orgd-capa-lineas"></g>
-                <g id="orgd-capa-nodos"></g>
-                <g id="orgd-capa-guias"></g>
-                <g id="orgd-capa-ui"></g>
-              </g>
-            </svg>
-            <div id="orgd-vacio" class="orgd-vacio hidden"></div>
-            <div class="orgd-ayuda">Arrastrar el fondo: mover · Rueda: desplazar · Ctrl + rueda: zoom</div>
-          </div>
         </div>
       </section>
     </main>
