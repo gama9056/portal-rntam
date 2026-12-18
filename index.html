@@ -661,8 +661,10 @@
             <div class="fondos-actions">
               <button id="btn-nueva-fuente" class="btn-secondary hidden">+ Nueva Fuente de Fondo</button>
               <button id="btn-nuevo-gasto" class="btn-primary btn-sm hidden">+ Registrar Gasto</button>
-              <button id="btn-exportar-csv" class="btn-secondary" title="Descarga los gastos filtrados en CSV (Excel)">Exportar CSV</button>
-              <button id="btn-imprimir-fondos" class="btn-secondary" title="Resumen listo para imprimir o guardar como PDF">Imprimir resumen</button>
+              <!-- Exportaciones: solo administrador (mostrarPortal las muestra si el rol es admin) -->
+              <button id="btn-exportar-csv" class="btn-secondary hidden" type="button" title="Descarga solo los movimientos filtrados en CSV (Excel)">Exportar CSV</button>
+              <button id="btn-imprimir-fondos" class="btn-secondary hidden" type="button" title="Resumen ejecutivo listo para guardar como PDF">Exportar PDF</button>
+              <button id="btn-exportar-word" class="btn-secondary hidden" type="button" title="Resumen ejecutivo editable en Word">Exportar Word</button>
             </div>
           </div>
 
@@ -709,7 +711,10 @@
                   <h3 class="stats-section-title">¿En qué se gastó? (por categoría)</h3>
                   <div class="fondos-chart-body">
                     <div class="fondos-chart-canvas"><canvas id="chart-fondos-categoria"></canvas></div>
-                    <ul id="fondos-desglose-categoria" class="fondos-desglose"></ul>
+                    <div class="fondos-desglose-wrap">
+                      <ul id="fondos-desglose-categoria" class="fondos-desglose"></ul>
+                      <p id="fondos-nota-redondeo" class="fondos-nota hidden"></p>
+                    </div>
                   </div>
                 </div>
                 <div class="panel-card fondos-chart-card">
@@ -1303,9 +1308,9 @@
           <div>
             <label class="field-label">Estado</label>
             <select id="fuente-estado" required>
-              <option value="Activo">Activo</option>
-              <option value="Agotado">Agotado</option>
-              <option value="Cerrado">Cerrado</option>
+              <option value="Activo">Activa</option>
+              <option value="Agotado">Agotada</option>
+              <option value="Cerrado">Cerrada</option>
             </select>
           </div>
         </div>
@@ -1364,7 +1369,7 @@
         </div>
 
         <div>
-          <label class="field-label">Beneficiario / Proveedor</label>
+          <label class="field-label">Beneficiario / Proveedor <small class="filter-label">(obligatorio salvo «Sin sustento»)</small></label>
           <input type="text" id="gasto-beneficiario" list="datalist-personal-rntam" placeholder="Nombre o razón social">
         </div>
 

@@ -168,7 +168,8 @@ async function mostrarPortal(user) {
 
   esAdmin = perfil?.rol === "admin";
   pintarSaludoInicio(perfil?.nombre_completo, user.email);
-  ["btn-gestionar-usuarios", "btn-nueva-noticia", "btn-nuevo-acceso", "btn-gestionar-galeria"]
+  ["btn-gestionar-usuarios", "btn-nueva-noticia", "btn-nuevo-acceso", "btn-gestionar-galeria",
+    "btn-exportar-csv", "btn-imprimir-fondos", "btn-exportar-word"]
     .forEach(id => document.getElementById(id).classList.toggle("hidden", !esAdmin));
 
   if (esAdmin) {
@@ -2894,10 +2895,13 @@ function gastadoDeFuente(fuenteId, excluirMovId = null) {
 
 function resumenFuente(f) {
   const asignado = Number(f.monto_inicial) || 0;
-  const gastado = gastadoDeFuente(f.id);
+  const movs = movimientosCache.filter(m => m.fuente_id === f.id);
+  const gastado = redondear2(movs.reduce((acc, m) => acc + Number(m.monto), 0));
+  const pendiente = redondear2(movs.filter(esPendiente).reduce((acc, m) => acc + Number(m.monto), 0));
+  const rendido = redondear2(gastado - pendiente);
   const saldo = redondear2(asignado - gastado);
   const pct = asignado > 0 ? (gastado / asignado) * 100 : (gastado > 0 ? 100 : 0);
-  return { asignado, gastado, saldo, pct };
+  return { asignado, gastado, rendido, pendiente, saldo, pct };
 }
 
 function nivelEjecucion(pct) {
@@ -2908,6 +2912,135 @@ function nivelEjecucion(pct) {
 
 function esPendiente(m) {
   return m.estado_rendicion === "Pendiente de sustento" || m.tipo_comprobante === "Sin sustento";
+}
+
+// ---------- Normalización compartida (tabla, CSV, PDF y Word usan SOLO estas funciones) ----------
+const ETIQUETA_ESTADO_FUENTE = { Activo: "Activa", Agotado: "Agotada", Cerrado: "Cerrada" };
+const SIN_PROVEEDOR = "Sin proveedor registrado";
+const etiquetaEstadoFuente = (estado) => ETIQUETA_ESTADO_FUENTE[estado] || estado || "—";
+const limpiarTexto = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+const pct1 = (n) => `${(Math.round((Number(n) || 0) * 10) / 10).toFixed(1)}%`;
+
+function normalizarMovimiento(m) {
+  const fuente = obtenerFuente(m.fuente_id);
+  const beneficiario = limpiarTexto(m.beneficiario);
+  const tipo = limpiarTexto(m.tipo_comprobante) || "Sin sustento";
+  const numero = limpiarTexto(m.numero_comprobante).replace(/\s*-\s*/g, "-");
+  const pendiente = esPendiente(m);
+  const monto = redondear2(m.monto);
+  return {
+    id: m.id,
+    fecha: m.fecha || "",
+    fechaTexto: formatearFechaPeru(m.fecha),
+    fuenteId: m.fuente_id,
+    fuente: fuente ? limpiarTexto(fuente.nombre) : "Fuente eliminada",
+    codigo: fuente ? limpiarTexto(fuente.codigo_presupuestal) : "",
+    concepto: limpiarTexto(m.concepto),
+    categoria: limpiarTexto(m.categoria_gasto) || "Otros",
+    beneficiario: beneficiario || SIN_PROVEEDOR,
+    sinProveedor: !beneficiario,
+    tipoComprobante: tipo,
+    numeroComprobante: numero,
+    comprobante: numero ? `${tipo} ${numero}` : tipo,
+    monto,
+    montoTexto: soles(monto),
+    pendiente,
+    estadoRendicion: pendiente ? "Pendiente de sustento" : "Rendido",
+    observaciones: limpiarTexto(m.observaciones)
+  };
+}
+
+// Indicadores globales: solo fuentes vigentes (Activa y Agotada); las cerradas no suman.
+function calcularKpisFondos() {
+  const vigentes = fuentesCache.filter(f => f.estado !== "Cerrado");
+  const idsVigentes = new Set(vigentes.map(f => f.id));
+  let asignado = 0, ejecutado = 0, rendido = 0, pendiente = 0;
+  vigentes.forEach(f => {
+    const r = resumenFuente(f);
+    asignado += r.asignado;
+    ejecutado += r.gastado;
+    rendido += r.rendido;
+    pendiente += r.pendiente;
+  });
+  const pendientes = movimientosCache.filter(m => esPendiente(m) && idsVigentes.has(m.fuente_id));
+  return {
+    nVigentes: vigentes.length,
+    asignado: redondear2(asignado),
+    ejecutado: redondear2(ejecutado),
+    saldo: redondear2(asignado - ejecutado),
+    pct: asignado > 0 ? (ejecutado / asignado) * 100 : 0,
+    rendido: redondear2(rendido),
+    pendiente: redondear2(pendiente),
+    nPendientes: pendientes.length
+  };
+}
+
+// Porcentajes a 1 decimal; si la suma redondeada no es 100.0 % se devuelve la nota explicativa.
+function calcularCategorias(movsNorm) {
+  const total = redondear2(movsNorm.reduce((acc, m) => acc + m.monto, 0));
+  const filas = CATEGORIAS_GASTO
+    .map(c => ({
+      nombre: c.nombre,
+      color: c.color,
+      monto: redondear2(movsNorm.filter(m => m.categoria === c.nombre).reduce((acc, m) => acc + m.monto, 0))
+    }))
+    .filter(c => c.monto > 0)
+    .sort((a, b) => b.monto - a.monto);
+  filas.forEach(c => { c.pct = total > 0 ? Math.round((c.monto / total) * 1000) / 10 : 0; });
+  const sumaPct = Math.round(filas.reduce((acc, c) => acc + c.pct, 0) * 10) / 10;
+  const nota = filas.length > 0 && sumaPct !== 100
+    ? `Los porcentajes se redondean a 1 decimal, por eso suman ${sumaPct.toFixed(1)}% y no exactamente 100.0%.`
+    : "";
+  return { filas, total, sumaPct, nota };
+}
+
+// Un solo objeto con todo lo que necesitan el PDF y el Word.
+function construirReporteFondos() {
+  const movimientos = movimientosFiltrados().map(normalizarMovimiento);
+  const fuentes = fuentesCache.map(f => ({
+    nombre: limpiarTexto(f.nombre),
+    codigo: limpiarTexto(f.codigo_presupuestal),
+    estado: etiquetaEstadoFuente(f.estado),
+    vigente: f.estado !== "Cerrado",
+    ...resumenFuente(f)
+  }));
+  const kpis = calcularKpisFondos();
+  const categorias = calcularCategorias(movimientos);
+  const ahora = new Date();
+  return {
+    emitido: ahora.toLocaleString("es-PE", { dateStyle: "long", timeStyle: "short" }),
+    fechaCorta: formatearFechaPeru(formatearISO(ahora)),
+    filtros: describirFiltrosFondos(),
+    kpis,
+    fuentes,
+    categorias,
+    movimientos,
+    totalMovimientos: redondear2(movimientos.reduce((acc, m) => acc + m.monto, 0)),
+    lectura: redactarLecturaEjecutiva(kpis, fuentes, movimientos)
+  };
+}
+
+function redactarLecturaEjecutiva(k, fuentes, movimientos) {
+  const frases = [];
+  frases.push(`Se ha ejecutado el ${pct1(k.pct)} del presupuesto vigente (${soles(k.ejecutado)} de ${soles(k.asignado)}), ` +
+    `con un saldo disponible de ${soles(k.saldo)} en ${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}.`);
+
+  const conGasto = fuentes.filter(f => f.vigente && f.gastado > 0).sort((a, b) => b.pct - a.pct);
+  if (conGasto.length > 0) {
+    frases.push(`La mayor ejecución corresponde a ${conGasto[0].nombre} (${pct1(conGasto[0].pct)}).`);
+  }
+  const criticas = fuentes.filter(f => f.vigente && f.pct > 90);
+  if (criticas.length > 0) {
+    frases.push(`Atención: ${criticas.map(f => f.nombre).join(", ")} ${criticas.length === 1 ? "supera" : "superan"} el 90% de ejecución.`);
+  }
+  frases.push(k.nPendientes > 0
+    ? `Quedan ${k.nPendientes} ${k.nPendientes === 1 ? "gasto pendiente" : "gastos pendientes"} de sustento por ${soles(k.pendiente)}; lo rendido suma ${soles(k.rendido)}.`
+    : "Todos los gastos registrados están rendidos.");
+  const sinProv = movimientos.filter(m => m.sinProveedor).length;
+  if (sinProv > 0) {
+    frases.push(`${sinProv} ${sinProv === 1 ? "gasto no tiene" : "gastos no tienen"} beneficiario o proveedor registrado.`);
+  }
+  return frases;
 }
 
 function movimientosFiltrados() {
@@ -2926,7 +3059,7 @@ function movimientosFiltrados() {
     if (desde && m.fecha < desde) return false;
     if (hasta && m.fecha > hasta) return false;
     if (texto && ![m.concepto, m.beneficiario, m.numero_comprobante, m.observaciones]
-      .some(v => (v || "").toLowerCase().includes(texto))) return false;
+      .some(v => limpiarTexto(v).toLowerCase().includes(texto))) return false;
     return true;
   });
 }
@@ -2945,33 +3078,21 @@ function renderizarFondos() {
 function actualizarSelectFuentesFiltro() {
   const previo = filtroFondoFuente.value;
   filtroFondoFuente.innerHTML = `<option value="">Todas las fuentes</option>` +
-    fuentesCache.map(f => `<option value="${f.id}">${escaparHTML(f.nombre)}${f.estado === "Cerrado" ? " (cerrada)" : ""}</option>`).join("");
+    fuentesCache.map(f => `<option value="${f.id}">${escaparHTML(f.nombre)}${f.estado !== "Activo" ? ` (${etiquetaEstadoFuente(f.estado).toLowerCase()})` : ""}</option>`).join("");
   if (fuentesCache.some(f => String(f.id) === previo)) filtroFondoFuente.value = previo;
 }
 
 function renderizarKpisFondos() {
-  const vigentes = fuentesCache.filter(f => f.estado !== "Cerrado");
-  let asignado = 0, ejecutado = 0;
-  vigentes.forEach(f => {
-    const r = resumenFuente(f);
-    asignado += r.asignado;
-    ejecutado += r.gastado;
-  });
-  const saldo = redondear2(asignado - ejecutado);
-  const pct = asignado > 0 ? (ejecutado / asignado) * 100 : 0;
-
-  const pendientes = movimientosCache.filter(esPendiente);
-  const montoPend = pendientes.reduce((acc, m) => acc + Number(m.monto), 0);
-
-  document.getElementById("kpi-fondos-asignado").textContent = soles(asignado);
+  const k = calcularKpisFondos();
+  document.getElementById("kpi-fondos-asignado").textContent = soles(k.asignado);
   document.getElementById("kpi-fondos-nfuentes").textContent =
-    `${vigentes.length} ${vigentes.length === 1 ? "fuente vigente" : "fuentes vigentes"}`;
-  document.getElementById("kpi-fondos-ejecutado").textContent = soles(ejecutado);
-  document.getElementById("kpi-fondos-pct").textContent = `${pct.toFixed(1)}% de ejecución`;
-  document.getElementById("kpi-fondos-saldo").textContent = soles(saldo);
-  document.getElementById("kpi-fondos-pendientes").textContent = pendientes.length;
-  document.getElementById("kpi-fondos-pendientes-monto").textContent = `${soles(montoPend)} sin rendir`;
-  document.getElementById("kpi-fondos-alerta-box").classList.toggle("hay-pendientes", pendientes.length > 0);
+    `${k.nVigentes} ${k.nVigentes === 1 ? "fuente vigente" : "fuentes vigentes"}`;
+  document.getElementById("kpi-fondos-ejecutado").textContent = soles(k.ejecutado);
+  document.getElementById("kpi-fondos-pct").textContent = `${pct1(k.pct)} de ejecución`;
+  document.getElementById("kpi-fondos-saldo").textContent = soles(k.saldo);
+  document.getElementById("kpi-fondos-pendientes").textContent = k.nPendientes;
+  document.getElementById("kpi-fondos-pendientes-monto").textContent = `${soles(k.pendiente)} sin rendir · ${soles(k.rendido)} rendido`;
+  document.getElementById("kpi-fondos-alerta-box").classList.toggle("hay-pendientes", k.nPendientes > 0);
 }
 
 function renderizarTarjetasFuentes() {
@@ -3004,7 +3125,7 @@ function renderizarTarjetasFuentes() {
           <div class="fuente-card-nombre">${escaparHTML(f.nombre)}</div>
           ${f.codigo_presupuestal ? `<div class="fuente-card-codigo">${escaparHTML(f.codigo_presupuestal)}</div>` : ""}
         </div>
-        <span class="cat-badge badge-${f.estado.toLowerCase()}">${escaparHTML(f.estado)}</span>
+        <span class="cat-badge badge-${f.estado.toLowerCase()}">${escaparHTML(etiquetaEstadoFuente(f.estado))}</span>
       </div>
       <div class="fuente-progress" title="${r.pct.toFixed(1)}% ejecutado">
         <div class="fuente-progress-bar nivel-${nivel}" style="width: ${Math.min(100, r.pct).toFixed(1)}%"></div>
@@ -3014,8 +3135,12 @@ function renderizarTarjetasFuentes() {
         <span>Gastado<b>${soles(r.gastado)}</b></span>
         <span>Saldo<b class="${r.saldo < 0 ? "saldo-negativo" : ""}">${soles(r.saldo)}</b></span>
       </div>
+      <div class="fuente-rendicion" title="Del monto gastado: rendido vs. pendiente de sustento">
+        <span class="ok"><i></i>Rendido <b>${soles(r.rendido)}</b></span>
+        <span class="pend"><i></i>Pendiente <b>${soles(r.pendiente)}</b></span>
+      </div>
       <div class="fuente-card-pie">
-        <span>${r.pct.toFixed(1)}% ejecutado · ${nMov} ${nMov === 1 ? "gasto" : "gastos"}</span>
+        <span>${pct1(r.pct)} ejecutado · ${nMov} ${nMov === 1 ? "gasto" : "gastos"}</span>
         ${esAdmin ? `<button type="button" class="btn-link-mini" data-editar-fuente="${f.id}">Editar</button>` : ""}
       </div>
     `;
@@ -3049,8 +3174,8 @@ function renderizarTarjetasFuentes() {
 
 function renderizarTablaFondos() {
   const cuerpo = document.getElementById("fondos-tabla-body");
-  const lista = movimientosFiltrados();
-  const total = lista.reduce((acc, m) => acc + Number(m.monto), 0);
+  const lista = movimientosFiltrados().map(normalizarMovimiento);
+  const total = redondear2(lista.reduce((acc, m) => acc + m.monto, 0));
 
   document.getElementById("fondos-tabla-total").textContent = soles(total);
   document.getElementById("fondos-tabla-resumen").textContent =
@@ -3063,24 +3188,22 @@ function renderizarTablaFondos() {
     return;
   }
 
+  const e = escaparHTML;
   cuerpo.innerHTML = lista.map(m => {
-    const fuente = obtenerFuente(m.fuente_id);
-    const pendiente = esPendiente(m);
-    const comprobante = m.tipo_comprobante + (m.numero_comprobante ? ` ${m.numero_comprobante}` : "");
     const acciones = esAdmin
       ? `<button class="btn-edit" data-editar-gasto="${m.id}">Editar</button>
          <button class="btn-delete" data-eliminar-gasto="${m.id}">Eliminar</button>`
       : "";
     return `
-      <tr class="${pendiente ? "fila-pendiente" : ""}">
-        <td>${formatearFechaPeru(m.fecha)}</td>
-        <td>${escaparHTML(fuente ? fuente.nombre : "—")}</td>
-        <td>${escaparHTML(m.concepto)}${m.observaciones ? `<span class="sub">${escaparHTML(m.observaciones)}</span>` : ""}</td>
-        <td>${escaparHTML(m.categoria_gasto)}</td>
-        <td>${escaparHTML(m.beneficiario || "—")}</td>
-        <td>${escaparHTML(comprobante)}</td>
-        <td class="num">${soles(m.monto)}</td>
-        <td><span class="cat-badge ${pendiente ? "badge-pendiente" : "badge-rendido"}">${pendiente ? "Pendiente" : "Rendido"}</span></td>
+      <tr class="${m.pendiente ? "fila-pendiente" : ""}">
+        <td class="nw">${e(m.fechaTexto)}</td>
+        <td>${e(m.fuente)}</td>
+        <td>${e(m.concepto)}${m.observaciones ? `<span class="sub">${e(m.observaciones)}</span>` : ""}</td>
+        <td>${e(m.categoria)}</td>
+        <td>${m.sinProveedor ? `<span class="sin-proveedor">${e(m.beneficiario)}</span>` : e(m.beneficiario)}</td>
+        <td>${e(m.tipoComprobante)}${m.numeroComprobante ? `<span class="sub nw">${e(m.numeroComprobante)}</span>` : ""}</td>
+        <td class="num">${e(m.montoTexto)}</td>
+        <td><span class="cat-badge ${m.pendiente ? "badge-pendiente" : "badge-rendido"}">${m.pendiente ? "Pendiente" : "Rendido"}</span></td>
         <td class="acciones-col">${acciones}</td>
       </tr>
     `;
@@ -3091,30 +3214,25 @@ function renderizarGraficosFondos() {
   if (typeof Chart === "undefined") return;
 
   // 1. Desglose por categoría (según los filtros actuales)
-  const lista = movimientosFiltrados();
-  const totalesCat = CATEGORIAS_GASTO.map(c => ({
-    ...c,
-    total: lista.filter(m => m.categoria_gasto === c.nombre).reduce((acc, m) => acc + Number(m.monto), 0)
-  }));
-  const totalGeneral = totalesCat.reduce((acc, c) => acc + c.total, 0);
-  const conDatos = totalesCat.filter(c => c.total > 0);
+  const { filas: conDatos, nota: notaRedondeo } = calcularCategorias(movimientosFiltrados().map(normalizarMovimiento));
 
   document.getElementById("fondos-desglose-categoria").innerHTML = conDatos.length === 0
     ? `<li class="empty-roster" style="display:block">Sin gastos en este filtro.</li>`
-    : conDatos
-      .sort((a, b) => b.total - a.total)
-      .map(c => `
+    : conDatos.map(c => `
         <li>
           <span class="dot-cat" style="background:${c.color}"></span>
-          <span>${c.nombre}</span>
-          <span>${soles(c.total)}</span>
-          <span class="pct">${((c.total / totalGeneral) * 100).toFixed(1)}%</span>
+          <span>${escaparHTML(c.nombre)}</span>
+          <span class="nw">${soles(c.monto)}</span>
+          <span class="pct">${pct1(c.pct)}</span>
         </li>`).join("");
+  const notaEl = document.getElementById("fondos-nota-redondeo");
+  notaEl.textContent = notaRedondeo;
+  notaEl.classList.toggle("hidden", !notaRedondeo);
 
   const datosCat = {
     labels: conDatos.length ? conDatos.map(c => c.nombre) : ["Sin datos"],
     datasets: [{
-      data: conDatos.length ? conDatos.map(c => redondear2(c.total)) : [1],
+      data: conDatos.length ? conDatos.map(c => c.monto) : [1],
       backgroundColor: conDatos.length ? conDatos.map(c => c.color) : [colorTema("--track")],
       borderWidth: 2,
       borderColor: colorTema("--surface")
@@ -3325,17 +3443,46 @@ function saldoParaGasto() {
   return redondear2(Number(fuente.monto_inicial) - gastadoDeFuente(fuente.id, idGasto));
 }
 
+// Devuelve el problema que impide guardar el gasto (o null si se puede).
+// Cerrada: no admite gastos nuevos ni cambios de monto/fuente. Agotada: no admite aumentos.
+// Activa: el monto no puede superar el saldo disponible.
+function validarGastoContraFuente(fuente, monto) {
+  if (!fuente) return "Selecciona una fuente.";
+  const idGasto = Number(document.getElementById("gasto-id").value) || null;
+  const original = idGasto ? movimientosCache.find(m => m.id === idGasto) : null;
+  const mismaFuente = original && original.fuente_id === fuente.id;
+  const montoOriginal = mismaFuente ? redondear2(original.monto) : 0;
+  const aumenta = !mismaFuente || monto > montoOriginal;
+  const cambiaImporte = !mismaFuente || monto !== montoOriginal;
+  const saldo = saldoParaGasto();
+  const nombre = limpiarTexto(fuente.nombre);
+
+  if (fuente.estado === "Cerrado" && cambiaImporte) {
+    return `"${nombre}" está cerrada: no admite gastos nuevos ni cambios de monto. Para usarla, edita la fuente y cámbiala a "Activa".`;
+  }
+  if (fuente.estado === "Agotado" && aumenta) {
+    return `"${nombre}" está agotada: no admite gastos nuevos ni aumentos. Si recibió más presupuesto, actualiza su monto asignado y cámbiala a "Activa".`;
+  }
+  if (aumenta && saldo !== null && monto > saldo) {
+    return `El monto (${soles(monto)}) supera el saldo disponible de "${nombre}" (${soles(saldo)}) en ${soles(monto - saldo)}. ` +
+      "Registra un monto menor o, si la fuente recibió más presupuesto, actualiza primero su monto asignado.";
+  }
+  return null;
+}
+
 function actualizarAyudaSaldoGasto() {
+  const fuente = obtenerFuente(gastoFuenteSelect.value);
   const saldo = saldoParaGasto();
   const monto = redondear2(gastoMontoInput.value);
   gastoSaldoAyuda.classList.remove("ok", "error");
 
-  if (saldo === null) {
+  if (!fuente || saldo === null) {
     gastoSaldoAyuda.textContent = "Selecciona una fuente.";
     return;
   }
-  if (monto > saldo) {
-    gastoSaldoAyuda.textContent = `Saldo disponible: ${soles(saldo)} · ¡El monto lo supera en ${soles(monto - saldo)}!`;
+  const problema = validarGastoContraFuente(fuente, monto);
+  if (problema) {
+    gastoSaldoAyuda.textContent = `Saldo disponible: ${soles(saldo)} · ${problema}`;
     gastoSaldoAyuda.classList.add("error");
   } else {
     gastoSaldoAyuda.textContent = `Saldo disponible: ${soles(saldo)}${monto > 0 ? ` · Quedará: ${soles(saldo - monto)}` : ""}`;
@@ -3356,15 +3503,16 @@ document.getElementById("gasto-comprobante").addEventListener("change", (e) => {
 function abrirModalGasto(mov = null) {
   if (!esAdmin) return;
 
-  const opciones = fuentesCache.filter(f => f.estado !== "Cerrado" || (mov && f.id === mov.fuente_id));
+  // Gasto nuevo: solo fuentes activas. Al editar se conserva además la fuente original.
+  const opciones = fuentesCache.filter(f => f.estado === "Activo" || (mov && f.id === mov.fuente_id));
   if (opciones.length === 0) {
-    alert("Primero registra una Fuente de Fondo activa para poder cargar gastos.");
+    alert("No hay fuentes activas. Registra una Fuente de Fondo o cambia una existente a \"Activa\" para cargar gastos.");
     return;
   }
 
   formGasto.reset();
   gastoFuenteSelect.innerHTML = opciones
-    .map(f => `<option value="${f.id}">${escaparHTML(f.nombre)}${f.estado !== "Activo" ? ` (${f.estado.toLowerCase()})` : ""}</option>`)
+    .map(f => `<option value="${f.id}">${escaparHTML(f.nombre)}${f.estado !== "Activo" ? ` (${etiquetaEstadoFuente(f.estado).toLowerCase()})` : ""}</option>`)
     .join("");
 
   document.getElementById("gasto-id").value = mov ? mov.id : "";
@@ -3398,26 +3546,33 @@ formGasto.addEventListener("submit", async (e) => {
   const idTexto = document.getElementById("gasto-id").value;
   const fuente = obtenerFuente(gastoFuenteSelect.value);
   const monto = redondear2(gastoMontoInput.value);
-  const saldo = saldoParaGasto();
 
   if (!fuente || monto <= 0) {
     alert("Selecciona una fuente e ingresa un monto mayor a 0.");
     return;
   }
-  if (saldo !== null && monto > saldo &&
-      !confirm(`Atención: este gasto (${soles(monto)}) supera el saldo disponible de "${fuente.nombre}" (${soles(saldo)}).\nLa fuente quedará con saldo negativo de ${soles(saldo - monto)}.\n\n¿Registrarlo de todas formas?`)) {
+  const problema = validarGastoContraFuente(fuente, monto);
+  if (problema) {
+    alert(problema);
+    return;
+  }
+  const beneficiario = limpiarTexto(document.getElementById("gasto-beneficiario").value);
+  const tipoComprobante = document.getElementById("gasto-comprobante").value;
+  if (!beneficiario && tipoComprobante !== "Sin sustento") {
+    alert("Indica el beneficiario o proveedor. Solo puede quedar vacío cuando el comprobante es \"Sin sustento\".");
+    document.getElementById("gasto-beneficiario").focus();
     return;
   }
 
   const datos = {
     fuente_id: fuente.id,
     monto,
-    concepto: document.getElementById("gasto-concepto").value.trim(),
+    concepto: limpiarTexto(document.getElementById("gasto-concepto").value),
     fecha: document.getElementById("gasto-fecha").value,
     categoria_gasto: document.getElementById("gasto-categoria").value,
-    beneficiario: document.getElementById("gasto-beneficiario").value.trim(),
-    tipo_comprobante: document.getElementById("gasto-comprobante").value,
-    numero_comprobante: document.getElementById("gasto-numero").value.trim(),
+    beneficiario,
+    tipo_comprobante: tipoComprobante,
+    numero_comprobante: limpiarTexto(document.getElementById("gasto-numero").value).replace(/\s*-\s*/g, "-"),
     estado_rendicion: document.getElementById("gasto-estado").value,
     observaciones: document.getElementById("gasto-observaciones").value.trim()
   };
@@ -3435,6 +3590,14 @@ formGasto.addEventListener("submit", async (e) => {
   }
   cerrarModalGasto();
   await cargarFondos();
+
+  const fuenteActual = obtenerFuente(fuente.id);
+  if (fuenteActual && fuenteActual.estado === "Activo" && resumenFuente(fuenteActual).saldo === 0 &&
+      confirm(`"${limpiarTexto(fuenteActual.nombre)}" quedó con saldo S/ 0.00. ¿Marcarla como "Agotada"?`)) {
+    const { error: errEstado } = await db.from("fondos_fuentes").update({ estado: "Agotado" }).eq("id", fuenteActual.id);
+    if (errEstado) alert("No se pudo cambiar el estado: " + errEstado.message);
+    await cargarFondos();
+  }
 });
 
 // Editar / eliminar desde la tabla
@@ -3463,48 +3626,57 @@ document.getElementById("fondos-tabla-body").addEventListener("click", async (e)
   }
 });
 
-// ---------- Exportar CSV e imprimir resumen ----------
+// ---------- Exportaciones (solo administrador): CSV, PDF editorial y Word ----------
+// Las tres salen de construirReporteFondos() / normalizarMovimiento(), igual que la tabla.
 function celdaCSV(valor) {
   let texto = String(valor ?? "");
   if (/^[=+\-@\t\r]/.test(texto)) texto = "'" + texto; // evita fórmulas en Excel
   return `"${texto.replace(/"/g, '""')}"`;
 }
 
-document.getElementById("btn-exportar-csv").addEventListener("click", () => {
-  const lista = movimientosFiltrados();
-  if (lista.length === 0) {
-    alert("No hay gastos para exportar con los filtros actuales.");
-    return;
-  }
-
-  const encabezado = ["Fecha", "Fuente", "Código presupuestal", "Concepto", "Categoría", "Beneficiario / Proveedor",
-    "Tipo de comprobante", "N° comprobante", "Monto (S/)", "Estado de rendición", "Observaciones"];
-  const filas = lista.map(m => {
-    const f = obtenerFuente(m.fuente_id);
-    return [
-      celdaCSV(m.fecha), celdaCSV(f?.nombre || ""), celdaCSV(f?.codigo_presupuestal || ""), celdaCSV(m.concepto),
-      celdaCSV(m.categoria_gasto), celdaCSV(m.beneficiario), celdaCSV(m.tipo_comprobante),
-      celdaCSV(m.numero_comprobante), Number(m.monto).toFixed(2),
-      celdaCSV(esPendiente(m) ? "Pendiente de sustento" : "Rendido"), celdaCSV(m.observaciones)
-    ].join(",");
-  });
-  const total = lista.reduce((acc, m) => acc + Number(m.monto), 0);
-  filas.push(["", "", "", celdaCSV("TOTAL"), "", "", "", "", total.toFixed(2), "", ""].join(","));
-
-  const blob = new Blob(["﻿" + [encabezado.map(celdaCSV).join(","), ...filas].join("\r\n")], { type: "text/csv;charset=utf-8" });
+function descargarArchivo(contenido, nombre, tipo) {
+  const blob = new Blob(["\uFEFF" + contenido], { type: tipo });
   const enlace = document.createElement("a");
   enlace.href = URL.createObjectURL(blob);
-  enlace.download = `gastos_rntam_${formatearISO(new Date())}.csv`;
+  enlace.download = nombre;
   document.body.appendChild(enlace);
   enlace.click();
   enlace.remove();
   setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+}
+
+function puedeExportarFondos() {
+  if (!esAdmin) return false;
+  if (movimientosFiltrados().length === 0 && fuentesCache.length === 0) {
+    alert("No hay datos de fondos para exportar.");
+    return false;
+  }
+  return true;
+}
+
+// CSV: solo movimientos (sin fila TOTAL) para no duplicar sumas en Excel o tablas dinámicas.
+document.getElementById("btn-exportar-csv").addEventListener("click", () => {
+  if (!esAdmin) return;
+  const lista = movimientosFiltrados().map(normalizarMovimiento);
+  if (lista.length === 0) {
+    alert("No hay gastos para exportar con los filtros actuales.");
+    return;
+  }
+  const encabezado = ["Fecha", "Fuente", "Código presupuestal", "Concepto", "Categoría", "Beneficiario / Proveedor",
+    "Tipo de comprobante", "N° comprobante", "Monto (S/)", "Estado de rendición", "Observaciones"];
+  const filas = lista.map(m => [
+    celdaCSV(m.fecha), celdaCSV(m.fuente), celdaCSV(m.codigo), celdaCSV(m.concepto), celdaCSV(m.categoria),
+    celdaCSV(m.beneficiario), celdaCSV(m.tipoComprobante), celdaCSV(m.numeroComprobante), m.monto.toFixed(2),
+    celdaCSV(m.estadoRendicion), celdaCSV(m.observaciones)
+  ].join(","));
+  descargarArchivo([encabezado.map(celdaCSV).join(","), ...filas].join("\r\n"),
+    `gastos_rntam_${formatearISO(new Date())}.csv`, "text/csv;charset=utf-8");
 });
 
 function describirFiltrosFondos() {
   const partes = [];
   const f = obtenerFuente(filtroFondoFuente.value);
-  if (f) partes.push(`Fuente: ${f.nombre}`);
+  if (f) partes.push(`Fuente: ${limpiarTexto(f.nombre)}`);
   if (filtroFondoCategoria.value) partes.push(`Categoría: ${filtroFondoCategoria.value}`);
   if (filtroFondoEstado.value) partes.push(`Estado: ${filtroFondoEstado.value}`);
   if (filtroFondoDesde.value) partes.push(`Desde: ${formatearFechaPeru(filtroFondoDesde.value)}`);
@@ -3513,71 +3685,165 @@ function describirFiltrosFondos() {
   return partes.length ? partes.join(" · ") : "Sin filtros (todos los gastos)";
 }
 
-document.getElementById("btn-imprimir-fondos").addEventListener("click", () => {
-  const lista = movimientosFiltrados();
-  const totalFiltrado = lista.reduce((acc, m) => acc + Number(m.monto), 0);
+const NOTA_REDONDEO_FONDOS = "Montos en soles (S/) redondeados a 2 decimales; porcentajes redondeados a 1 decimal.";
+
+// ----- PDF editorial (ventana de impresión con diseño propio, independiente del tema del portal) -----
+function htmlReporteFondosPDF(r) {
   const e = escaparHTML;
+  const k = r.kpis;
+  const badge = (pend) => `<span class="badge ${pend ? "pend" : "ok"}">${pend ? "Pendiente" : "Rendido"}</span>`;
 
-  const filasFuentes = fuentesCache.map(f => {
-    const r = resumenFuente(f);
-    return `<tr><td>${e(f.nombre)}</td><td>${e(f.codigo_presupuestal || "—")}</td><td>${e(f.estado)}</td>
-      <td class="n">${soles(r.asignado)}</td><td class="n">${soles(r.gastado)}</td><td class="n">${soles(r.saldo)}</td>
-      <td class="n">${r.pct.toFixed(1)}%</td></tr>`;
-  }).join("") || `<tr><td colspan="7">Sin fuentes registradas</td></tr>`;
+  const filasFuentes = r.fuentes.map(f => `
+    <tr class="${f.vigente ? "" : "apagada"}">
+      <td><b>${e(f.nombre)}</b>${f.codigo ? `<span class="cod nw">${e(f.codigo)}</span>` : ""}</td>
+      <td class="nw">${e(f.estado)}</td>
+      <td class="n">${soles(f.asignado)}</td>
+      <td class="n">${soles(f.gastado)}</td>
+      <td class="n">${soles(f.rendido)}</td>
+      <td class="n">${soles(f.pendiente)}</td>
+      <td class="n">${soles(f.saldo)}</td>
+      <td class="n">${pct1(f.pct)}</td>
+    </tr>`).join("") || `<tr><td colspan="8">Sin fuentes registradas</td></tr>`;
 
-  const filasCategorias = CATEGORIAS_GASTO.map(c => {
-    const t = lista.filter(m => m.categoria_gasto === c.nombre).reduce((acc, m) => acc + Number(m.monto), 0);
-    return t > 0 ? `<tr><td>${c.nombre}</td><td class="n">${soles(t)}</td><td class="n">${((t / totalFiltrado) * 100).toFixed(1)}%</td></tr>` : "";
-  }).join("") || `<tr><td colspan="3">Sin gastos</td></tr>`;
+  const filasCat = r.categorias.filas.map(c => `
+    <tr><td><i class="sw" style="background:${c.color}"></i>${e(c.nombre)}</td>
+      <td class="n">${soles(c.monto)}</td><td class="n">${pct1(c.pct)}</td></tr>`).join("")
+    || `<tr><td colspan="3">Sin gastos en este filtro</td></tr>`;
 
-  const filasDetalle = lista.map(m => {
-    const f = obtenerFuente(m.fuente_id);
-    return `<tr><td>${formatearFechaPeru(m.fecha)}</td><td>${e(f?.nombre || "—")}</td><td>${e(m.concepto)}</td>
-      <td>${e(m.categoria_gasto)}</td><td>${e(m.beneficiario || "—")}</td>
-      <td>${e(m.tipo_comprobante)} ${e(m.numero_comprobante || "")}</td><td class="n">${soles(m.monto)}</td>
-      <td>${esPendiente(m) ? "Pendiente" : "Rendido"}</td></tr>`;
-  }).join("") || `<tr><td colspan="8">Sin gastos</td></tr>`;
+  const filasDetalle = r.movimientos.map(m => `
+    <tr>
+      <td class="nw">${e(m.fechaTexto)}</td>
+      <td>${e(m.fuente)}</td>
+      <td>${e(m.concepto)}${m.observaciones ? `<span class="obs">${e(m.observaciones)}</span>` : ""}</td>
+      <td>${e(m.categoria)}</td>
+      <td class="${m.sinProveedor ? "falta" : ""}">${e(m.beneficiario)}</td>
+      <td>${e(m.tipoComprobante)}${m.numeroComprobante ? `<span class="cod nw">${e(m.numeroComprobante)}</span>` : ""}</td>
+      <td class="n">${e(m.montoTexto)}</td>
+      <td class="nw">${badge(m.pendiente)}</td>
+    </tr>`).join("") || `<tr><td colspan="8">Sin gastos con estos filtros</td></tr>`;
 
-  const kpi = (id) => e(document.getElementById(id).textContent);
-  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Resumen de Fondos RNTAM</title>
-    <style>
-      body { font-family: Arial, sans-serif; color: #1f2933; margin: 24px; font-size: 12px; }
-      h1 { color: #1b4332; font-size: 18px; margin: 0 0 4px; }
-      h2 { color: #1b4332; font-size: 14px; margin: 18px 0 6px; border-bottom: 2px solid #b7e4c7; padding-bottom: 3px; }
-      .meta { color: #52606d; margin-bottom: 12px; }
-      .kpis { display: flex; gap: 10px; }
-      .kpis div { flex: 1; border: 1px solid #d8e2dc; border-radius: 6px; padding: 8px; }
-      .kpis b { display: block; font-size: 15px; color: #1b4332; }
-      table { width: 100%; border-collapse: collapse; margin-top: 4px; }
-      th, td { border: 1px solid #d8e2dc; padding: 4px 6px; text-align: left; }
-      th { background: #e8f5e9; }
-      .n { text-align: right; white-space: nowrap; }
-      tfoot td { font-weight: bold; background: #f8faf9; }
-      .firmas { display: flex; gap: 60px; margin-top: 50px; }
-      .firmas div { flex: 1; border-top: 1px solid #1f2933; text-align: center; padding-top: 4px; }
-      @media print { body { margin: 10mm; } }
-    </style></head><body>
-    <h1>Resumen de Fondos y Presupuesto — Portal RNTAM</h1>
-    <div class="meta">Emitido: ${new Date().toLocaleString("es-PE")} · ${e(describirFiltrosFondos())}</div>
-    <div class="kpis">
-      <div>Presupuesto asignado<b>${kpi("kpi-fondos-asignado")}</b></div>
-      <div>Total ejecutado<b>${kpi("kpi-fondos-ejecutado")}</b>${kpi("kpi-fondos-pct")}</div>
-      <div>Saldo disponible<b>${kpi("kpi-fondos-saldo")}</b></div>
-      <div>Pendientes de sustento<b>${kpi("kpi-fondos-pendientes")}</b>${kpi("kpi-fondos-pendientes-monto")}</div>
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
+<title>Resumen de Fondos RNTAM — ${e(r.fechaCorta)}</title>
+<style>
+  @page { size: A4; margin: 12mm 12mm 10mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { margin: 0; background: #fff; color: #1d2a24; }
+  body { font: 10.5px/1.45 "Segoe UI", Inter, Arial, sans-serif; }
+  .n, .kpi b, .nw { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .n { text-align: right; }
+  .hoja { width: 100%; border-collapse: collapse; }
+  .hoja > thead td, .hoja > tfoot td, .hoja > tbody > tr > td { padding: 0; border: 0; }
+  .pie { margin-top: 10px; padding-top: 6px; border-top: 1px solid #c9d6cf; display: flex; justify-content: space-between; gap: 12px; color: #5b6b63; font-size: 8.5px; }
+  .pie .rubricas { white-space: nowrap; }
+  .brief { background: #184434; color: #fff; border-radius: 6px; padding: 14px 16px 12px; display: flex; justify-content: space-between; gap: 16px; }
+  .brief small { display: block; text-transform: uppercase; letter-spacing: .08em; font-size: 8.5px; color: #a7d3bd; }
+  .brief h1 { margin: 2px 0 4px; font-size: 18px; font-weight: 600; letter-spacing: .01em; }
+  .brief .meta { color: #d4e9de; font-size: 9.5px; }
+  .brief .sello { text-align: right; font-size: 9px; color: #d4e9de; white-space: nowrap; }
+  .brief .sello b { display: block; font-size: 11px; color: #fff; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 10px; }
+  .kpi { border: 1px solid #d5e2db; border-top: 3px solid #1b4332; border-radius: 5px; padding: 7px 9px; }
+  .kpi span { display: block; color: #5b6b63; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; }
+  .kpi b { display: block; font-size: 15px; color: #1b4332; margin: 2px 0 1px; }
+  .kpi em { font-style: normal; color: #5b6b63; font-size: 9px; }
+  .kpi.alerta { border-top-color: #b7791f; }
+  .kpi.alerta b { color: #8a5a12; }
+  .lectura { background: #f1f7f3; border-left: 3px solid #1b4332; padding: 8px 11px; margin-bottom: 4px; }
+  .lectura h2 { margin: 0 0 3px; border: 0; padding: 0; }
+  .lectura p { margin: 0; }
+  h2 { font-size: 11.5px; color: #1b4332; text-transform: uppercase; letter-spacing: .06em; margin: 14px 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid #1b4332; }
+  table.t { width: 100%; border-collapse: collapse; }
+  table.t th { text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: .05em; color: #41524a; background: #e7f0eb; padding: 5px 6px; border-bottom: 1px solid #b9ccc2; }
+  table.t th.n { text-align: right; }
+  table.t td { padding: 5px 6px; border-bottom: 1px solid #e3ebe6; vertical-align: top; }
+  table.t tr { break-inside: avoid; }
+  table.t tfoot td { font-weight: 700; border-top: 1.5px solid #1b4332; border-bottom: 0; background: #f6faf8; }
+  tr.apagada td { color: #8a978f; }
+  .cod { display: block; color: #6b7b73; font-size: 9px; }
+  .obs { display: block; color: #6b7b73; font-size: 9px; font-style: italic; }
+  .falta { color: #9b2c2c; font-style: italic; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 8.5px; font-weight: 600; }
+  .badge.ok { background: #dcf1e4; color: #1d6b40; }
+  .badge.pend { background: #fcefd6; color: #8a5a12; }
+  .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .dos { display: grid; grid-template-columns: 1fr 1.2fr; gap: 14px; align-items: start; }
+  .nota { color: #5b6b63; font-size: 9px; margin: 5px 0 0; }
+  .firmas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 46px; break-inside: avoid; }
+  .firmas div { border-top: 1px solid #1d2a24; text-align: center; padding-top: 4px; font-size: 9.5px; }
+  .firmas small { display: block; color: #5b6b63; }
+  @media screen { body { max-width: 210mm; margin: 0 auto; padding: 12mm; } }
+</style></head><body>
+<table class="hoja">
+  <thead><tr><td></td></tr></thead>
+  <tfoot><tr><td>
+    <div class="pie">
+      <span>Portal RNTAM · Control de Fondos y Presupuesto · ${e(r.emitido)} · ${e(NOTA_REDONDEO_FONDOS)}</span>
+      <span class="rubricas">Elaboró: ________ &nbsp; V°B°: ________</span>
     </div>
-    <h2>Situación por fuente de fondo</h2>
-    <table><thead><tr><th>Fuente</th><th>Código</th><th>Estado</th><th class="n">Asignado</th><th class="n">Gastado</th><th class="n">Saldo</th><th class="n">% Ejec.</th></tr></thead>
-    <tbody>${filasFuentes}</tbody></table>
-    <h2>Gasto por categoría (según filtros)</h2>
-    <table><thead><tr><th>Categoría</th><th class="n">Monto</th><th class="n">%</th></tr></thead>
-    <tbody>${filasCategorias}</tbody></table>
-    <h2>Detalle de gastos (${lista.length})</h2>
-    <table><thead><tr><th>Fecha</th><th>Fuente</th><th>Concepto</th><th>Categoría</th><th>Beneficiario</th><th>Comprobante</th><th class="n">Monto</th><th>Rendición</th></tr></thead>
-    <tbody>${filasDetalle}</tbody>
-    <tfoot><tr><td colspan="6">Total</td><td class="n">${soles(totalFiltrado)}</td><td></td></tr></tfoot></table>
-    <div class="firmas"><div>Elaborado por</div><div>Revisado / Visto bueno</div></div>
-    </body></html>`;
+  </td></tr></tfoot>
+  <tbody><tr><td>
+    <header class="brief">
+      <div>
+        <small>Reserva Nacional Tambopata · Vigilancia y Control</small>
+        <h1>Resumen de Fondos y Presupuesto</h1>
+        <div class="meta">${e(r.filtros)}</div>
+      </div>
+      <div class="sello">Emitido<b>${e(r.fechaCorta)}</b>${r.movimientos.length} ${r.movimientos.length === 1 ? "movimiento" : "movimientos"}</div>
+    </header>
 
+    <section class="kpis">
+      <div class="kpi"><span>Presupuesto vigente</span><b>${soles(k.asignado)}</b><em>${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}</em></div>
+      <div class="kpi"><span>Ejecutado</span><b>${soles(k.ejecutado)}</b><em>${pct1(k.pct)} del presupuesto</em></div>
+      <div class="kpi"><span>Saldo disponible</span><b>${soles(k.saldo)}</b><em>Rendido ${soles(k.rendido)}</em></div>
+      <div class="kpi ${k.nPendientes ? "alerta" : ""}"><span>Pendiente de sustento</span><b>${soles(k.pendiente)}</b><em>${k.nPendientes} ${k.nPendientes === 1 ? "gasto" : "gastos"}</em></div>
+    </section>
+
+    <section class="lectura"><h2>Lectura ejecutiva</h2><p>${r.lectura.map(e).join(" ")}</p></section>
+
+    <h2>Situación por fuente</h2>
+    <table class="t">
+      <thead><tr><th>Fuente</th><th>Estado</th><th class="n">Asignado</th><th class="n">Ejecutado</th><th class="n">Rendido</th><th class="n">Pendiente</th><th class="n">Saldo</th><th class="n">% Ejec.</th></tr></thead>
+      <tbody>${filasFuentes}</tbody>
+      <tfoot><tr><td colspan="2">Total vigente</td><td class="n">${soles(k.asignado)}</td><td class="n">${soles(k.ejecutado)}</td><td class="n">${soles(k.rendido)}</td><td class="n">${soles(k.pendiente)}</td><td class="n">${soles(k.saldo)}</td><td class="n">${pct1(k.pct)}</td></tr></tfoot>
+    </table>
+    <p class="nota">Las fuentes cerradas se muestran en gris y no suman en el total vigente.</p>
+
+    <div class="dos">
+      <div>
+        <h2>Gasto por categoría</h2>
+        <table class="t">
+          <thead><tr><th>Categoría</th><th class="n">Monto</th><th class="n">%</th></tr></thead>
+          <tbody>${filasCat}</tbody>
+          <tfoot><tr><td>Total</td><td class="n">${soles(r.categorias.total)}</td><td class="n">${r.categorias.filas.length ? pct1(r.categorias.sumaPct) : "—"}</td></tr></tfoot>
+        </table>
+        ${r.categorias.nota ? `<p class="nota">${e(r.categorias.nota)}</p>` : ""}
+      </div>
+      <div>
+        <h2>Criterios del reporte</h2>
+        <p class="nota" style="margin-top:0">${e(r.filtros)}.<br>El detalle y el desglose por categoría siguen estos filtros; la situación por fuente y los indicadores muestran el total vigente.</p>
+      </div>
+    </div>
+
+    <h2>Detalle de gastos</h2>
+    <table class="t">
+      <thead><tr><th>Fecha</th><th>Fuente</th><th>Concepto</th><th>Categoría</th><th>Beneficiario / Proveedor</th><th>Comprobante</th><th class="n">Monto</th><th>Rendición</th></tr></thead>
+      <tbody>${filasDetalle}</tbody>
+      <tfoot><tr><td colspan="6">Total del detalle</td><td class="n">${soles(r.totalMovimientos)}</td><td></td></tr></tfoot>
+    </table>
+
+    <section class="firmas">
+      <div>Elaborado por<small>Especialista / Administración</small></div>
+      <div>Revisado por<small>Responsable de Vigilancia y Control</small></div>
+      <div>Visto bueno<small>Jefatura RNTAM</small></div>
+    </section>
+  </td></tr></tbody>
+</table>
+</body></html>`;
+}
+
+document.getElementById("btn-imprimir-fondos").addEventListener("click", () => {
+  if (!puedeExportarFondos()) return;
+  const html = htmlReporteFondosPDF(construirReporteFondos());
   const ventana = window.open("", "_blank");
   if (!ventana) {
     alert("El navegador bloqueó la ventana emergente. Permite ventanas emergentes para este sitio e inténtalo de nuevo.");
@@ -3587,7 +3853,101 @@ document.getElementById("btn-imprimir-fondos").addEventListener("click", () => {
   ventana.document.write(html);
   ventana.document.close();
   ventana.focus();
-  setTimeout(() => ventana.print(), 300);
+  setTimeout(() => ventana.print(), 400);
+});
+
+// ----- Word (.doc en HTML de Office: se abre y edita en Word sin librerías externas) -----
+function htmlReporteFondosWord(r) {
+  const e = escaparHTML;
+  const k = r.kpis;
+  const verde = "#184434";
+  const th = (t, der = false) => `<th style="background:#E7F0EB;color:#41524A;font-size:8pt;text-transform:uppercase;padding:4pt 5pt;border-bottom:1pt solid #B9CCC2;text-align:${der ? "right" : "left"}">${t}</th>`;
+  const td = (t, der = false, extra = "") => `<td style="padding:4pt 5pt;border-bottom:.5pt solid #E3EBE6;vertical-align:top;${der ? "text-align:right;white-space:nowrap;" : ""}${extra}">${t}</td>`;
+  const tdTotal = (t, der = false, span = 1) => `<td colspan="${span}" style="padding:4pt 5pt;border-top:1.5pt solid ${verde};font-weight:bold;background:#F6FAF8;${der ? "text-align:right;white-space:nowrap;" : ""}">${t}</td>`;
+  const h2 = (t) => `<h2 style="font-size:11pt;color:#1B4332;text-transform:uppercase;letter-spacing:.5pt;border-bottom:1.5pt solid #1B4332;padding-bottom:2pt;margin:14pt 0 6pt">${t}</h2>`;
+  const tabla = (cabecera, cuerpo, pie = "") =>
+    `<table style="width:100%;border-collapse:collapse;font-size:9pt"><thead><tr>${cabecera}</tr></thead><tbody>${cuerpo}</tbody>${pie ? `<tfoot><tr>${pie}</tr></tfoot>` : ""}</table>`;
+
+  const kpi = (titulo, valor, detalle) =>
+    `<td style="width:25%;border:1pt solid #D5E2DB;border-top:3pt solid #1B4332;padding:6pt 8pt">
+      <p style="margin:0;font-size:8pt;color:#5B6B63;text-transform:uppercase">${titulo}</p>
+      <p style="margin:2pt 0;font-size:14pt;font-weight:bold;color:#1B4332;white-space:nowrap">${valor}</p>
+      <p style="margin:0;font-size:8pt;color:#5B6B63">${detalle}</p></td>`;
+
+  const fuentes = r.fuentes.map(f => `<tr>
+      ${td(`<b>${e(f.nombre)}</b>${f.codigo ? `<br><span style="color:#6B7B73;font-size:8pt;white-space:nowrap">${e(f.codigo)}</span>` : ""}`, false, f.vigente ? "" : "color:#8A978F;")}
+      ${td(e(f.estado))}${td(soles(f.asignado), true)}${td(soles(f.gastado), true)}${td(soles(f.rendido), true)}
+      ${td(soles(f.pendiente), true)}${td(soles(f.saldo), true)}${td(pct1(f.pct), true)}</tr>`).join("");
+
+  const cats = r.categorias.filas.map(c => `<tr>${td(e(c.nombre))}${td(soles(c.monto), true)}${td(pct1(c.pct), true)}</tr>`).join("")
+    || `<tr>${td("Sin gastos en este filtro")}${td("")}${td("")}</tr>`;
+
+  const detalle = r.movimientos.map(m => `<tr>
+      ${td(`<span style="white-space:nowrap">${e(m.fechaTexto)}</span>`)}${td(e(m.fuente))}
+      ${td(e(m.concepto) + (m.observaciones ? `<br><i style="color:#6B7B73;font-size:8pt">${e(m.observaciones)}</i>` : ""))}
+      ${td(e(m.categoria))}${td(e(m.beneficiario), false, m.sinProveedor ? "color:#9B2C2C;font-style:italic;" : "")}
+      ${td(e(m.tipoComprobante) + (m.numeroComprobante ? `<br><span style="white-space:nowrap">${e(m.numeroComprobante)}</span>` : ""))}
+      ${td(e(m.montoTexto), true)}
+      ${td(`<span style="white-space:nowrap;font-weight:bold;color:${m.pendiente ? "#8A5A12" : "#1D6B40"}">${m.pendiente ? "Pendiente" : "Rendido"}</span>`)}</tr>`).join("")
+    || `<tr>${td("Sin gastos con estos filtros")}</tr>`;
+
+  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="UTF-8"><title>Resumen de Fondos RNTAM</title>
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
+<style>
+  @page Seccion1 { size: 595.3pt 841.9pt; margin: 42pt 40pt 42pt 40pt; }
+  div.Seccion1 { page: Seccion1; }
+  body { font-family: "Segoe UI", Calibri, Arial, sans-serif; font-size: 10pt; color: #1D2A24; }
+</style></head>
+<body><div class="Seccion1">
+  <table style="width:100%;border-collapse:collapse"><tr>
+    <td style="background:${verde};color:#FFFFFF;padding:12pt 14pt">
+      <p style="margin:0;font-size:8pt;color:#A7D3BD;text-transform:uppercase;letter-spacing:1pt">Reserva Nacional Tambopata · Vigilancia y Control</p>
+      <p style="margin:2pt 0 3pt;font-size:17pt;font-weight:bold;color:#FFFFFF">Resumen de Fondos y Presupuesto</p>
+      <p style="margin:0;font-size:9pt;color:#D4E9DE">${e(r.filtros)} · Emitido: ${e(r.emitido)}</p>
+    </td></tr></table>
+
+  <table style="width:100%;border-collapse:separate;border-spacing:5pt;margin:8pt 0"><tr>
+    ${kpi("Presupuesto vigente", soles(k.asignado), `${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}`)}
+    ${kpi("Ejecutado", soles(k.ejecutado), `${pct1(k.pct)} del presupuesto`)}
+    ${kpi("Saldo disponible", soles(k.saldo), `Rendido ${soles(k.rendido)}`)}
+    ${kpi("Pendiente de sustento", soles(k.pendiente), `${k.nPendientes} ${k.nPendientes === 1 ? "gasto" : "gastos"}`)}
+  </tr></table>
+
+  <table style="width:100%;border-collapse:collapse"><tr><td style="background:#F1F7F3;border-left:3pt solid #1B4332;padding:7pt 10pt">
+    <p style="margin:0 0 3pt;font-weight:bold;color:#1B4332;text-transform:uppercase;font-size:9pt">Lectura ejecutiva</p>
+    <p style="margin:0">${r.lectura.map(e).join(" ")}</p></td></tr></table>
+
+  ${h2("Situación por fuente")}
+  ${tabla(th("Fuente") + th("Estado") + th("Asignado", true) + th("Ejecutado", true) + th("Rendido", true) + th("Pendiente", true) + th("Saldo", true) + th("% Ejec.", true),
+    fuentes || `<tr>${td("Sin fuentes registradas")}</tr>`,
+    tdTotal("Total vigente", false, 2) + tdTotal(soles(k.asignado), true) + tdTotal(soles(k.ejecutado), true) + tdTotal(soles(k.rendido), true) + tdTotal(soles(k.pendiente), true) + tdTotal(soles(k.saldo), true) + tdTotal(pct1(k.pct), true))}
+  <p style="font-size:8pt;color:#5B6B63;margin:4pt 0 0">Las fuentes cerradas no suman en el total vigente.</p>
+
+  ${h2("Gasto por categoría")}
+  ${tabla(th("Categoría") + th("Monto", true) + th("%", true), cats,
+    tdTotal("Total") + tdTotal(soles(r.categorias.total), true) + tdTotal(r.categorias.filas.length ? pct1(r.categorias.sumaPct) : "—", true))}
+  ${r.categorias.nota ? `<p style="font-size:8pt;color:#5B6B63;margin:4pt 0 0">${e(r.categorias.nota)}</p>` : ""}
+
+  ${h2("Detalle de gastos")}
+  ${tabla(th("Fecha") + th("Fuente") + th("Concepto") + th("Categoría") + th("Beneficiario / Proveedor") + th("Comprobante") + th("Monto", true) + th("Rendición"),
+    detalle, tdTotal("Total del detalle", false, 6) + tdTotal(soles(r.totalMovimientos), true) + tdTotal(""))}
+
+  <p style="font-size:8pt;color:#5B6B63;margin:8pt 0 0">${e(NOTA_REDONDEO_FONDOS)}</p>
+
+  <table style="width:100%;margin-top:48pt;border-collapse:separate;border-spacing:18pt 0"><tr>
+    <td style="border-top:1pt solid #1D2A24;text-align:center;padding-top:3pt;font-size:9pt">Elaborado por<br><span style="color:#5B6B63;font-size:8pt">Especialista / Administración</span></td>
+    <td style="border-top:1pt solid #1D2A24;text-align:center;padding-top:3pt;font-size:9pt">Revisado por<br><span style="color:#5B6B63;font-size:8pt">Responsable de Vigilancia y Control</span></td>
+    <td style="border-top:1pt solid #1D2A24;text-align:center;padding-top:3pt;font-size:9pt">Visto bueno<br><span style="color:#5B6B63;font-size:8pt">Jefatura RNTAM</span></td>
+  </tr></table>
+
+</div></body></html>`;
+}
+
+document.getElementById("btn-exportar-word").addEventListener("click", () => {
+  if (!puedeExportarFondos()) return;
+  descargarArchivo(htmlReporteFondosWord(construirReporteFondos()),
+    `resumen_fondos_rntam_${formatearISO(new Date())}.doc`, "application/msword");
 });
 
 // =========================================================================

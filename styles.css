@@ -3069,3 +3069,37 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
   #app-screen:has(#inicio.active)::before { height: 260px; }
 }
 
+/* =========================================================================
+   FONDOS: desglose rendido / pendiente, nota de redondeo y montos sin cortes
+   ========================================================================= */
+.fuente-rendicion {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.fuente-rendicion span { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+.fuente-rendicion b { color: var(--text); font-variant-numeric: tabular-nums; }
+.fuente-rendicion i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.fuente-rendicion .ok i { background: var(--ok-fg); }
+.fuente-rendicion .pend i { background: var(--warn-fg); }
+
+.fondos-desglose-wrap { min-width: 0; }
+.fondos-nota {
+  margin-top: 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.fondos-tabla .nw,
+.fondos-desglose .nw,
+.fondos-tabla td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fondos-tabla .sin-proveedor { color: var(--danger-fg); font-style: italic; }
+.fuente-montos b,
+.kpi-box strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
