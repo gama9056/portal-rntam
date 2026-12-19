@@ -2919,7 +2919,7 @@ const ETIQUETA_ESTADO_FUENTE = { Activo: "Activa", Agotado: "Agotada", Cerrado: 
 const SIN_PROVEEDOR = "Sin proveedor registrado";
 const etiquetaEstadoFuente = (estado) => ETIQUETA_ESTADO_FUENTE[estado] || estado || "—";
 const limpiarTexto = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
-const pct1 = (n) => `${(Math.round((Number(n) || 0) * 10) / 10).toFixed(1)}%`;
+const pct2 = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toFixed(2)}%`;
 
 function normalizarMovimiento(m) {
   const fuente = obtenerFuente(m.fuente_id);
@@ -2975,7 +2975,8 @@ function calcularKpisFondos() {
   };
 }
 
-// Porcentajes a 1 decimal; si la suma redondeada no es 100.0 % se devuelve la nota explicativa.
+// Porcentajes a 2 decimales con el método del mayor residuo: la suma da siempre 100.00 %
+// (los centésimos que faltan por redondeo se asignan a las categorías con mayor fracción descartada).
 function calcularCategorias(movsNorm) {
   const total = redondear2(movsNorm.reduce((acc, m) => acc + m.monto, 0));
   const filas = CATEGORIAS_GASTO
@@ -2986,10 +2987,20 @@ function calcularCategorias(movsNorm) {
     }))
     .filter(c => c.monto > 0)
     .sort((a, b) => b.monto - a.monto);
-  filas.forEach(c => { c.pct = total > 0 ? Math.round((c.monto / total) * 1000) / 10 : 0; });
-  const sumaPct = Math.round(filas.reduce((acc, c) => acc + c.pct, 0) * 10) / 10;
+  if (total > 0) {
+    const exactos = filas.map(c => (c.monto / total) * 10000); // en centésimos de punto
+    const base = exactos.map(Math.floor);
+    let faltan = 10000 - base.reduce((a, b) => a + b, 0);
+    exactos.map((x, i) => ({ i, resto: x - base[i] }))
+      .sort((a, b) => b.resto - a.resto)
+      .forEach(({ i }) => { if (faltan > 0) { base[i] += 1; faltan -= 1; } });
+    filas.forEach((c, i) => { c.pct = base[i] / 100; });
+  } else {
+    filas.forEach(c => { c.pct = 0; });
+  }
+  const sumaPct = Math.round(filas.reduce((acc, c) => acc + c.pct, 0) * 100) / 100;
   const nota = filas.length > 0 && sumaPct !== 100
-    ? `Los porcentajes se redondean a 1 decimal, por eso suman ${sumaPct.toFixed(1)}% y no exactamente 100.0%.`
+    ? `Los porcentajes se redondean a 2 decimales, por eso suman ${sumaPct.toFixed(2)}% y no exactamente 100.00%.`
     : "";
   return { filas, total, sumaPct, nota };
 }
@@ -3022,12 +3033,12 @@ function construirReporteFondos() {
 
 function redactarLecturaEjecutiva(k, fuentes, movimientos) {
   const frases = [];
-  frases.push(`Se ha ejecutado el ${pct1(k.pct)} del presupuesto vigente (${soles(k.ejecutado)} de ${soles(k.asignado)}), ` +
+  frases.push(`Se ha ejecutado el ${pct2(k.pct)} del presupuesto vigente (${soles(k.ejecutado)} de ${soles(k.asignado)}), ` +
     `con un saldo disponible de ${soles(k.saldo)} en ${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}.`);
 
   const conGasto = fuentes.filter(f => f.vigente && f.gastado > 0).sort((a, b) => b.pct - a.pct);
   if (conGasto.length > 0) {
-    frases.push(`La mayor ejecución corresponde a ${conGasto[0].nombre} (${pct1(conGasto[0].pct)}).`);
+    frases.push(`La mayor ejecución corresponde a ${conGasto[0].nombre} (${pct2(conGasto[0].pct)}).`);
   }
   const criticas = fuentes.filter(f => f.vigente && f.pct > 90);
   if (criticas.length > 0) {
@@ -3088,7 +3099,7 @@ function renderizarKpisFondos() {
   document.getElementById("kpi-fondos-nfuentes").textContent =
     `${k.nVigentes} ${k.nVigentes === 1 ? "fuente vigente" : "fuentes vigentes"}`;
   document.getElementById("kpi-fondos-ejecutado").textContent = soles(k.ejecutado);
-  document.getElementById("kpi-fondos-pct").textContent = `${pct1(k.pct)} de ejecución`;
+  document.getElementById("kpi-fondos-pct").textContent = `${pct2(k.pct)} de ejecución`;
   document.getElementById("kpi-fondos-saldo").textContent = soles(k.saldo);
   document.getElementById("kpi-fondos-pendientes").textContent = k.nPendientes;
   document.getElementById("kpi-fondos-pendientes-monto").textContent = `${soles(k.pendiente)} sin rendir · ${soles(k.rendido)} rendido`;
@@ -3127,7 +3138,7 @@ function renderizarTarjetasFuentes() {
         </div>
         <span class="cat-badge badge-${f.estado.toLowerCase()}">${escaparHTML(etiquetaEstadoFuente(f.estado))}</span>
       </div>
-      <div class="fuente-progress" title="${r.pct.toFixed(1)}% ejecutado">
+      <div class="fuente-progress" title="${r.pct.toFixed(2)}% ejecutado">
         <div class="fuente-progress-bar nivel-${nivel}" style="width: ${Math.min(100, r.pct).toFixed(1)}%"></div>
       </div>
       <div class="fuente-montos">
@@ -3140,7 +3151,7 @@ function renderizarTarjetasFuentes() {
         <span class="pend"><i></i>Pendiente <b>${soles(r.pendiente)}</b></span>
       </div>
       <div class="fuente-card-pie">
-        <span>${pct1(r.pct)} ejecutado · ${nMov} ${nMov === 1 ? "gasto" : "gastos"}</span>
+        <span>${pct2(r.pct)} ejecutado · ${nMov} ${nMov === 1 ? "gasto" : "gastos"}</span>
         ${esAdmin ? `<button type="button" class="btn-link-mini" data-editar-fuente="${f.id}">Editar</button>` : ""}
       </div>
     `;
@@ -3223,7 +3234,7 @@ function renderizarGraficosFondos() {
           <span class="dot-cat" style="background:${c.color}"></span>
           <span>${escaparHTML(c.nombre)}</span>
           <span class="nw">${soles(c.monto)}</span>
-          <span class="pct">${pct1(c.pct)}</span>
+          <span class="pct">${pct2(c.pct)}</span>
         </li>`).join("");
   const notaEl = document.getElementById("fondos-nota-redondeo");
   notaEl.textContent = notaRedondeo;
@@ -3685,269 +3696,435 @@ function describirFiltrosFondos() {
   return partes.length ? partes.join(" · ") : "Sin filtros (todos los gastos)";
 }
 
-const NOTA_REDONDEO_FONDOS = "Montos en soles (S/) redondeados a 2 decimales; porcentajes redondeados a 1 decimal.";
+const NOTA_PIE_FONDOS = "Montos (S/) y porcentajes a 2 decimales";
 
-// ----- PDF editorial (ventana de impresión con diseño propio, independiente del tema del portal) -----
-function htmlReporteFondosPDF(r) {
-  const e = escaparHTML;
-  const k = r.kpis;
-  const badge = (pend) => `<span class="badge ${pend ? "pend" : "ok"}">${pend ? "Pendiente" : "Rendido"}</span>`;
+// ----- Librerías de exportación: se cargan solo al pulsar el botón (con verificación SRI) -----
+const LIBRERIAS_FONDOS = {
+  pdfmake: [
+    ["https://cdn.jsdelivr.net/npm/pdfmake@0.2.20/build/pdfmake.min.js", "sha384-G23ofMOEI98f9UnroUBjDi6Ll55Y5E6bOX4VAMJo0nIbuQRIxzn0g4athUOb58zs"],
+    ["https://cdn.jsdelivr.net/npm/pdfmake@0.2.20/build/vfs_fonts.js", "sha384-pv+tpy6KGI5sKXJDf7oGPdvyVNKYXfAmDYpZ3r3PNP0d13PJQ6YMiiAEndd5sU15"]
+  ],
+  docx: [
+    ["https://cdn.jsdelivr.net/npm/docx@9.5.1/dist/index.iife.js", "sha384-HWC8sFPgg/WYrr43jIR6e0YIKgPkS3VLdteGgh9MFlUet3xdAVEM8YS69xP4Puse"]
+  ]
+};
+const scriptsExternos = new Map();
 
-  const filasFuentes = r.fuentes.map(f => `
-    <tr class="${f.vigente ? "" : "apagada"}">
-      <td><b>${e(f.nombre)}</b>${f.codigo ? `<span class="cod nw">${e(f.codigo)}</span>` : ""}</td>
-      <td class="nw">${e(f.estado)}</td>
-      <td class="n">${soles(f.asignado)}</td>
-      <td class="n">${soles(f.gastado)}</td>
-      <td class="n">${soles(f.rendido)}</td>
-      <td class="n">${soles(f.pendiente)}</td>
-      <td class="n">${soles(f.saldo)}</td>
-      <td class="n">${pct1(f.pct)}</td>
-    </tr>`).join("") || `<tr><td colspan="8">Sin fuentes registradas</td></tr>`;
-
-  const filasCat = r.categorias.filas.map(c => `
-    <tr><td><i class="sw" style="background:${c.color}"></i>${e(c.nombre)}</td>
-      <td class="n">${soles(c.monto)}</td><td class="n">${pct1(c.pct)}</td></tr>`).join("")
-    || `<tr><td colspan="3">Sin gastos en este filtro</td></tr>`;
-
-  const filasDetalle = r.movimientos.map(m => `
-    <tr>
-      <td class="nw">${e(m.fechaTexto)}</td>
-      <td>${e(m.fuente)}</td>
-      <td>${e(m.concepto)}${m.observaciones ? `<span class="obs">${e(m.observaciones)}</span>` : ""}</td>
-      <td>${e(m.categoria)}</td>
-      <td class="${m.sinProveedor ? "falta" : ""}">${e(m.beneficiario)}</td>
-      <td>${e(m.tipoComprobante)}${m.numeroComprobante ? `<span class="cod nw">${e(m.numeroComprobante)}</span>` : ""}</td>
-      <td class="n">${e(m.montoTexto)}</td>
-      <td class="nw">${badge(m.pendiente)}</td>
-    </tr>`).join("") || `<tr><td colspan="8">Sin gastos con estos filtros</td></tr>`;
-
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-<title>Resumen de Fondos RNTAM — ${e(r.fechaCorta)}</title>
-<style>
-  @page { size: A4; margin: 12mm 12mm 10mm; }
-  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  html, body { margin: 0; background: #fff; color: #1d2a24; }
-  body { font: 10.5px/1.45 "Segoe UI", Inter, Arial, sans-serif; }
-  .n, .kpi b, .nw { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .n { text-align: right; }
-  .hoja { width: 100%; border-collapse: collapse; }
-  .hoja > thead td, .hoja > tfoot td, .hoja > tbody > tr > td { padding: 0; border: 0; }
-  .pie { margin-top: 10px; padding-top: 6px; border-top: 1px solid #c9d6cf; display: flex; justify-content: space-between; gap: 12px; color: #5b6b63; font-size: 8.5px; }
-  .pie .rubricas { white-space: nowrap; }
-  .brief { background: #184434; color: #fff; border-radius: 6px; padding: 14px 16px 12px; display: flex; justify-content: space-between; gap: 16px; }
-  .brief small { display: block; text-transform: uppercase; letter-spacing: .08em; font-size: 8.5px; color: #a7d3bd; }
-  .brief h1 { margin: 2px 0 4px; font-size: 18px; font-weight: 600; letter-spacing: .01em; }
-  .brief .meta { color: #d4e9de; font-size: 9.5px; }
-  .brief .sello { text-align: right; font-size: 9px; color: #d4e9de; white-space: nowrap; }
-  .brief .sello b { display: block; font-size: 11px; color: #fff; }
-  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 10px; }
-  .kpi { border: 1px solid #d5e2db; border-top: 3px solid #1b4332; border-radius: 5px; padding: 7px 9px; }
-  .kpi span { display: block; color: #5b6b63; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; }
-  .kpi b { display: block; font-size: 15px; color: #1b4332; margin: 2px 0 1px; }
-  .kpi em { font-style: normal; color: #5b6b63; font-size: 9px; }
-  .kpi.alerta { border-top-color: #b7791f; }
-  .kpi.alerta b { color: #8a5a12; }
-  .lectura { background: #f1f7f3; border-left: 3px solid #1b4332; padding: 8px 11px; margin-bottom: 4px; }
-  .lectura h2 { margin: 0 0 3px; border: 0; padding: 0; }
-  .lectura p { margin: 0; }
-  h2 { font-size: 11.5px; color: #1b4332; text-transform: uppercase; letter-spacing: .06em; margin: 14px 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid #1b4332; }
-  table.t { width: 100%; border-collapse: collapse; }
-  table.t th { text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: .05em; color: #41524a; background: #e7f0eb; padding: 5px 6px; border-bottom: 1px solid #b9ccc2; }
-  table.t th.n { text-align: right; }
-  table.t td { padding: 5px 6px; border-bottom: 1px solid #e3ebe6; vertical-align: top; }
-  table.t tr { break-inside: avoid; }
-  table.t tfoot td { font-weight: 700; border-top: 1.5px solid #1b4332; border-bottom: 0; background: #f6faf8; }
-  tr.apagada td { color: #8a978f; }
-  .cod { display: block; color: #6b7b73; font-size: 9px; }
-  .obs { display: block; color: #6b7b73; font-size: 9px; font-style: italic; }
-  .falta { color: #9b2c2c; font-style: italic; }
-  .badge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 8.5px; font-weight: 600; }
-  .badge.ok { background: #dcf1e4; color: #1d6b40; }
-  .badge.pend { background: #fcefd6; color: #8a5a12; }
-  .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
-  .dos { display: grid; grid-template-columns: 1fr 1.2fr; gap: 14px; align-items: start; }
-  .nota { color: #5b6b63; font-size: 9px; margin: 5px 0 0; }
-  .firmas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 46px; break-inside: avoid; }
-  .firmas div { border-top: 1px solid #1d2a24; text-align: center; padding-top: 4px; font-size: 9.5px; }
-  .firmas small { display: block; color: #5b6b63; }
-  @media screen { body { max-width: 210mm; margin: 0 auto; padding: 12mm; } }
-</style></head><body>
-<table class="hoja">
-  <thead><tr><td></td></tr></thead>
-  <tfoot><tr><td>
-    <div class="pie">
-      <span>Portal RNTAM · Control de Fondos y Presupuesto · ${e(r.emitido)} · ${e(NOTA_REDONDEO_FONDOS)}</span>
-      <span class="rubricas">Elaboró: ________ &nbsp; V°B°: ________</span>
-    </div>
-  </td></tr></tfoot>
-  <tbody><tr><td>
-    <header class="brief">
-      <div>
-        <small>Reserva Nacional Tambopata · Vigilancia y Control</small>
-        <h1>Resumen de Fondos y Presupuesto</h1>
-        <div class="meta">${e(r.filtros)}</div>
-      </div>
-      <div class="sello">Emitido<b>${e(r.fechaCorta)}</b>${r.movimientos.length} ${r.movimientos.length === 1 ? "movimiento" : "movimientos"}</div>
-    </header>
-
-    <section class="kpis">
-      <div class="kpi"><span>Presupuesto vigente</span><b>${soles(k.asignado)}</b><em>${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}</em></div>
-      <div class="kpi"><span>Ejecutado</span><b>${soles(k.ejecutado)}</b><em>${pct1(k.pct)} del presupuesto</em></div>
-      <div class="kpi"><span>Saldo disponible</span><b>${soles(k.saldo)}</b><em>Rendido ${soles(k.rendido)}</em></div>
-      <div class="kpi ${k.nPendientes ? "alerta" : ""}"><span>Pendiente de sustento</span><b>${soles(k.pendiente)}</b><em>${k.nPendientes} ${k.nPendientes === 1 ? "gasto" : "gastos"}</em></div>
-    </section>
-
-    <section class="lectura"><h2>Lectura ejecutiva</h2><p>${r.lectura.map(e).join(" ")}</p></section>
-
-    <h2>Situación por fuente</h2>
-    <table class="t">
-      <thead><tr><th>Fuente</th><th>Estado</th><th class="n">Asignado</th><th class="n">Ejecutado</th><th class="n">Rendido</th><th class="n">Pendiente</th><th class="n">Saldo</th><th class="n">% Ejec.</th></tr></thead>
-      <tbody>${filasFuentes}</tbody>
-      <tfoot><tr><td colspan="2">Total vigente</td><td class="n">${soles(k.asignado)}</td><td class="n">${soles(k.ejecutado)}</td><td class="n">${soles(k.rendido)}</td><td class="n">${soles(k.pendiente)}</td><td class="n">${soles(k.saldo)}</td><td class="n">${pct1(k.pct)}</td></tr></tfoot>
-    </table>
-    <p class="nota">Las fuentes cerradas se muestran en gris y no suman en el total vigente.</p>
-
-    <div class="dos">
-      <div>
-        <h2>Gasto por categoría</h2>
-        <table class="t">
-          <thead><tr><th>Categoría</th><th class="n">Monto</th><th class="n">%</th></tr></thead>
-          <tbody>${filasCat}</tbody>
-          <tfoot><tr><td>Total</td><td class="n">${soles(r.categorias.total)}</td><td class="n">${r.categorias.filas.length ? pct1(r.categorias.sumaPct) : "—"}</td></tr></tfoot>
-        </table>
-        ${r.categorias.nota ? `<p class="nota">${e(r.categorias.nota)}</p>` : ""}
-      </div>
-      <div>
-        <h2>Criterios del reporte</h2>
-        <p class="nota" style="margin-top:0">${e(r.filtros)}.<br>El detalle y el desglose por categoría siguen estos filtros; la situación por fuente y los indicadores muestran el total vigente.</p>
-      </div>
-    </div>
-
-    <h2>Detalle de gastos</h2>
-    <table class="t">
-      <thead><tr><th>Fecha</th><th>Fuente</th><th>Concepto</th><th>Categoría</th><th>Beneficiario / Proveedor</th><th>Comprobante</th><th class="n">Monto</th><th>Rendición</th></tr></thead>
-      <tbody>${filasDetalle}</tbody>
-      <tfoot><tr><td colspan="6">Total del detalle</td><td class="n">${soles(r.totalMovimientos)}</td><td></td></tr></tfoot>
-    </table>
-
-    <section class="firmas">
-      <div>Elaborado por<small>Especialista / Administración</small></div>
-      <div>Revisado por<small>Responsable de Vigilancia y Control</small></div>
-      <div>Visto bueno<small>Jefatura RNTAM</small></div>
-    </section>
-  </td></tr></tbody>
-</table>
-</body></html>`;
+function cargarScriptExterno(url, integridad) {
+  if (!scriptsExternos.has(url)) {
+    scriptsExternos.set(url, new Promise((resolver, rechazar) => {
+      const s = document.createElement("script");
+      s.src = url;
+      s.integrity = integridad;
+      s.crossOrigin = "anonymous";
+      s.onload = resolver;
+      s.onerror = () => {
+        scriptsExternos.delete(url);
+        s.remove();
+        rechazar(new Error("No se pudo cargar la librería de exportación. Revisa tu conexión a internet."));
+      };
+      document.head.appendChild(s);
+    }));
+  }
+  return scriptsExternos.get(url);
 }
 
-document.getElementById("btn-imprimir-fondos").addEventListener("click", () => {
-  if (!puedeExportarFondos()) return;
-  const html = htmlReporteFondosPDF(construirReporteFondos());
-  const ventana = window.open("", "_blank");
-  if (!ventana) {
-    alert("El navegador bloqueó la ventana emergente. Permite ventanas emergentes para este sitio e inténtalo de nuevo.");
-    return;
+async function cargarLibreriaFondos(nombre) {
+  for (const [url, sri] of LIBRERIAS_FONDOS[nombre]) await cargarScriptExterno(url, sri); // en orden
+}
+
+async function conBotonOcupado(boton, tarea) {
+  const texto = boton.textContent;
+  boton.disabled = true;
+  boton.textContent = "Generando…";
+  try {
+    await tarea();
+  } catch (err) {
+    console.error(err);
+    alert(err.message || "No se pudo generar el archivo.");
+  } finally {
+    boton.disabled = false;
+    boton.textContent = texto;
   }
-  ventana.document.open();
-  ventana.document.write(html);
-  ventana.document.close();
-  ventana.focus();
-  setTimeout(() => ventana.print(), 400);
+}
+
+// Paleta común del PDF y del Word (verde bosque editorial)
+const ED = {
+  verde: "#184434", verde2: "#1B4332", tinta: "#1D2A24", gris: "#5B6B63", grisClaro: "#8A978F",
+  linea: "#E3EBE6", borde: "#D5E2DB", cabTabla: "#E7F0EB", cabTexto: "#41524A", lectura: "#F1F7F3",
+  totalFondo: "#F6FAF8", okFondo: "#DCF1E4", okTexto: "#1D6B40", pendFondo: "#FCEFD6", pendTexto: "#8A5A12",
+  falta: "#9B2C2C", bandaSub: "#A7D3BD", bandaMeta: "#D4E9DE"
+};
+const NB = "\u00A0"; // espacio que no se corta
+const sinCorte = (t) => String(t).replace(/ /g, NB).replace(/-/g, "\u2011");
+const nombreArchivoFondos = (ext) => `resumen_fondos_rntam_${formatearISO(new Date())}.${ext}`;
+
+// =====================  PDF (pdfmake: archivo PDF real, sin cabeceras del navegador)  =====================
+function definicionPdfFondos(r) {
+  const k = r.kpis;
+  const cab = (t, der = false) => ({ text: t.toUpperCase(), style: "th", alignment: der ? "right" : "left" });
+  const num = (t, extra = {}) => ({ text: t, alignment: "right", noWrap: true, ...extra });
+  const tot = (t, der = false) => ({ text: t, bold: true, fillColor: ED.totalFondo, alignment: der ? "right" : "left", noWrap: der });
+  const badge = (pend) => ({
+    text: ` ${pend ? "Pendiente" : "Rendido"} `, noWrap: true, fontSize: 7, bold: true,
+    color: pend ? ED.pendTexto : ED.okTexto, background: pend ? ED.pendFondo : ED.okFondo
+  });
+  const tablaEditorial = (filasConTotal) => ({
+    hLineWidth: (i, node) => (i === 0 ? 0 : i === 1 ? 1 : (filasConTotal && i === node.table.body.length - 1) ? 1.4 : i === node.table.body.length ? 0 : 0.6),
+    hLineColor: (i, node) => (i === 1 ? "#B9CCC2" : (filasConTotal && i === node.table.body.length - 1) ? ED.verde2 : ED.linea),
+    vLineWidth: () => 0,
+    fillColor: (i) => (i === 0 ? ED.cabTabla : null),
+    paddingLeft: () => 5, paddingRight: () => 5, paddingTop: () => 4, paddingBottom: () => 4
+  });
+  const seccion = (titulo) => ({
+    stack: [
+      { text: titulo.toUpperCase(), style: "h2" },
+      { canvas: [{ type: "line", x1: 0, y1: 0, x2: 527, y2: 0, lineWidth: 1.4, lineColor: ED.verde2 }] }
+    ],
+    margin: [0, 14, 0, 6],
+    headlineLevel: 1
+  });
+  const kpi = (titulo, valor, detalle, alerta = false) => ({
+    table: { widths: ["*"], body: [[{ stack: [
+      { text: titulo.toUpperCase(), fontSize: 7, color: ED.gris, characterSpacing: 0.4 },
+      { text: valor, fontSize: 13, bold: true, color: alerta ? ED.pendTexto : ED.verde2, noWrap: true, margin: [0, 2, 0, 1] },
+      { text: detalle, fontSize: 7.5, color: ED.gris }
+    ] }]] },
+    layout: {
+      hLineWidth: (i) => (i === 0 ? 3 : 0.8), vLineWidth: () => 0.8,
+      hLineColor: (i) => (i === 0 ? (alerta ? "#B7791F" : ED.verde2) : ED.borde), vLineColor: () => ED.borde,
+      paddingLeft: () => 7, paddingRight: () => 7, paddingTop: () => 6, paddingBottom: () => 6
+    }
+  });
+
+  const filasFuentes = r.fuentes.map(f => {
+    const c = f.vigente ? ED.tinta : ED.grisClaro;
+    return [
+      { stack: [{ text: f.nombre, bold: true, color: c }, f.codigo ? { text: f.codigo, fontSize: 7, color: ED.gris, noWrap: true } : ""] },
+      { text: f.estado, color: c },
+      num(soles(f.asignado), { color: c }), num(soles(f.gastado), { color: c }), num(soles(f.rendido), { color: c }),
+      num(soles(f.pendiente), { color: c }), num(soles(f.saldo), { color: c }), num(pct2(f.pct), { color: c })
+    ];
+  });
+
+  const filasCat = r.categorias.filas.map(c => [
+    { columns: [
+      { width: 7, canvas: [{ type: "rect", x: 0, y: 1.5, w: 7, h: 7, r: 1.5, color: c.color }] },
+      { width: "*", text: c.nombre }
+    ], columnGap: 6 },
+    num(soles(c.monto)), num(pct2(c.pct))
+  ]);
+
+  const filasDetalle = r.movimientos.map(m => [
+    { text: m.fechaTexto, noWrap: true },
+    m.fuente,
+    { stack: [m.concepto, m.observaciones ? { text: m.observaciones, italics: true, fontSize: 7, color: ED.gris } : ""] },
+    m.categoria,
+    m.sinProveedor ? { text: m.beneficiario, italics: true, color: ED.falta } : m.beneficiario,
+    { stack: [m.tipoComprobante, m.numeroComprobante ? { text: m.numeroComprobante, fontSize: 7, color: ED.gris, noWrap: true } : ""] },
+    num(m.montoTexto),
+    badge(m.pendiente)
+  ]);
+
+  return {
+    pageSize: "A4",
+    pageMargins: [34, 30, 34, 46],
+    info: { title: `Resumen de Fondos RNTAM — ${r.fechaCorta}`, author: "Portal RNTAM", subject: "Control de Fondos y Presupuesto" },
+    defaultStyle: { font: "Roboto", fontSize: 8, color: ED.tinta, lineHeight: 1.15 },
+    styles: {
+      th: { fontSize: 6.8, bold: true, color: ED.cabTexto, characterSpacing: 0.3 },
+      h2: { fontSize: 9.5, bold: true, color: ED.verde2, characterSpacing: 0.6, margin: [0, 0, 0, 3] },
+      nota: { fontSize: 7, color: ED.gris }
+    },
+    // Un título de sección que cae en el último 22 % de la hoja pasa a la siguiente junto con su tabla
+    pageBreakBefore: (nodo) => nodo.headlineLevel === 1 && nodo.startPosition.verticalRatio > 0.78,
+    footer: (pagina, total) => ({
+      margin: [34, 10, 34, 0],
+      stack: [
+        { canvas: [{ type: "line", x1: 0, y1: 0, x2: 527, y2: 0, lineWidth: 0.6, lineColor: "#C9D6CF" }] },
+        { columns: [
+          { width: "*", text: `Portal RNTAM · Control de Fondos y Presupuesto · Emitido ${r.emitido} · ${NOTA_PIE_FONDOS}`, fontSize: 6.8, color: ED.gris },
+          { width: "auto", text: `Elaboró: ______   V°B°: ______   ·   Página ${pagina} de ${total}`, fontSize: 6.8, color: ED.gris, noWrap: true }
+        ], columnGap: 10, margin: [0, 4, 0, 0] }
+      ]
+    }),
+    content: [
+      { // Cabecera tipo brief
+        table: { widths: ["*", "auto"], body: [[
+          { stack: [
+            { text: "RESERVA NACIONAL TAMBOPATA · VIGILANCIA Y CONTROL", fontSize: 7, color: ED.bandaSub, characterSpacing: 0.8 },
+            { text: "Resumen de Fondos y Presupuesto", fontSize: 16, bold: true, color: "#FFFFFF", margin: [0, 3, 0, 3] },
+            { text: r.filtros, fontSize: 8, color: ED.bandaMeta }
+          ] },
+          { stack: [
+            { text: "Emitido", fontSize: 7.5, color: ED.bandaMeta },
+            { text: r.fechaCorta, fontSize: 10, bold: true, color: "#FFFFFF", noWrap: true },
+            { text: `${r.movimientos.length} ${r.movimientos.length === 1 ? "movimiento" : "movimientos"}`, fontSize: 7.5, color: ED.bandaMeta }
+          ], alignment: "right" }
+        ]] },
+        layout: { hLineWidth: () => 0, vLineWidth: () => 0, fillColor: () => ED.verde, paddingLeft: () => 14, paddingRight: () => 14, paddingTop: () => 12, paddingBottom: () => 11 }
+      },
+      { columns: [
+        kpi("Presupuesto vigente", soles(k.asignado), `${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}`),
+        kpi("Ejecutado", soles(k.ejecutado), `${pct2(k.pct)} del presupuesto`),
+        kpi("Saldo disponible", soles(k.saldo), `Rendido ${soles(k.rendido)}`),
+        kpi("Pendiente de sustento", soles(k.pendiente), `${k.nPendientes} ${k.nPendientes === 1 ? "gasto" : "gastos"}`, k.nPendientes > 0)
+      ], columnGap: 7, margin: [0, 10, 0, 9] },
+      { // Lectura ejecutiva
+        table: { widths: ["*"], body: [[{ stack: [
+          { text: "LECTURA EJECUTIVA", bold: true, fontSize: 8, color: ED.verde2, characterSpacing: 0.5, margin: [0, 0, 0, 2] },
+          { text: r.lectura.join(" "), fontSize: 8.3 }
+        ] }]] },
+        layout: { hLineWidth: () => 0, vLineWidth: (i) => (i === 0 ? 3 : 0), vLineColor: () => ED.verde2, fillColor: () => ED.lectura, paddingLeft: () => 10, paddingRight: () => 10, paddingTop: () => 7, paddingBottom: () => 7 }
+      },
+
+      seccion("Situación por fuente"),
+      { table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true,
+          widths: ["*", 36, 60, 56, 54, 54, 60, 38],
+          body: [
+            [cab("Fuente"), cab("Estado"), cab("Asignado", true), cab("Ejecutado", true), cab("Rendido", true), cab("Pendiente", true), cab("Saldo", true), cab("% Ejec.", true)],
+            ...(filasFuentes.length ? filasFuentes : [[{ text: "Sin fuentes registradas", colSpan: 8 }, "", "", "", "", "", "", ""]]),
+            [tot("Total vigente"), tot(""), tot(soles(k.asignado), true), tot(soles(k.ejecutado), true), tot(soles(k.rendido), true), tot(soles(k.pendiente), true), tot(soles(k.saldo), true), tot(pct2(k.pct), true)]
+          ] },
+        layout: tablaEditorial(true) },
+      { text: "Las fuentes cerradas se muestran en gris y no suman en el total vigente.", style: "nota", margin: [0, 4, 0, 0] },
+
+      seccion("Gasto por categoría"),
+      { columns: [
+        { width: 260, stack: [
+          { table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: ["*", 64, 44],
+              body: [
+                [cab("Categoría"), cab("Monto", true), cab("%", true)],
+                ...(filasCat.length ? filasCat : [[{ text: "Sin gastos en este filtro", colSpan: 3 }, "", ""]]),
+                [tot("Total"), tot(soles(r.categorias.total), true), tot(r.categorias.filas.length ? pct2(r.categorias.sumaPct) : "—", true)]
+              ] },
+            layout: tablaEditorial(true) },
+          r.categorias.nota ? { text: r.categorias.nota, style: "nota", margin: [0, 4, 0, 0] } : ""
+        ] },
+        { width: "*", stack: [
+          { text: "CRITERIOS DEL REPORTE", bold: true, fontSize: 8, color: ED.verde2, characterSpacing: 0.5, margin: [0, 2, 0, 3] },
+          { text: `${r.filtros}.`, style: "nota" },
+          { text: "El detalle y el desglose por categoría siguen estos filtros; la situación por fuente y los indicadores muestran el total vigente.", style: "nota", margin: [0, 2, 0, 0] }
+        ] }
+      ], columnGap: 18 },
+
+      seccion("Detalle de gastos"),
+      { table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true,
+          widths: [44, 62, "*", 56, 68, 58, 52, 40],
+          body: [
+            [cab("Fecha"), cab("Fuente"), cab("Concepto"), cab("Categoría"), cab("Beneficiario / Proveedor"), cab("Comprobante"), cab("Monto", true), cab("Rendición")],
+            ...(filasDetalle.length ? filasDetalle : [[{ text: "Sin gastos con estos filtros", colSpan: 8 }, "", "", "", "", "", "", ""]]),
+            [{ text: "Total del detalle", colSpan: 6, bold: true, fillColor: ED.totalFondo }, "", "", "", "", "", tot(soles(r.totalMovimientos), true), tot("")]
+          ] },
+        layout: tablaEditorial(true) },
+
+      { // Firmas (no se parten entre páginas)
+        unbreakable: true,
+        margin: [0, 90, 0, 0], // espacio para firmar (≈ 3 líneas más)
+        columns: [["Elaborado por", "Especialista / Administración"], ["Revisado por", "Responsable de Vigilancia y Control"], ["Visto bueno", "Jefatura RNTAM"]]
+          .map(([rol, cargo]) => ({ stack: [
+            { canvas: [{ type: "line", x1: 0, y1: 0, x2: 160, y2: 0, lineWidth: 0.8, lineColor: ED.tinta }] },
+            { text: rol, alignment: "center", fontSize: 8.5, margin: [0, 3, 0, 0] },
+            { text: cargo, alignment: "center", fontSize: 7, color: ED.gris }
+          ] })),
+        columnGap: 23
+      }
+    ]
+  };
+}
+
+document.getElementById("btn-imprimir-fondos").addEventListener("click", (ev) => {
+  if (!puedeExportarFondos()) return;
+  conBotonOcupado(ev.currentTarget, async () => {
+    await cargarLibreriaFondos("pdfmake");
+    const reporte = construirReporteFondos();
+    await new Promise(resolver => window.pdfMake.createPdf(definicionPdfFondos(reporte)).download(nombreArchivoFondos("pdf"), resolver));
+  });
 });
 
-// ----- Word (.doc en HTML de Office: se abre y edita en Word sin librerías externas) -----
-function htmlReporteFondosWord(r) {
-  const e = escaparHTML;
+// =====================  WORD (.docx real con el mismo diseño que el PDF)  =====================
+function documentoWordFondos(r) {
+  const D = window.docx;
   const k = r.kpis;
-  const verde = "#184434";
-  const th = (t, der = false) => `<th style="background:#E7F0EB;color:#41524A;font-size:8pt;text-transform:uppercase;padding:4pt 5pt;border-bottom:1pt solid #B9CCC2;text-align:${der ? "right" : "left"}">${t}</th>`;
-  const td = (t, der = false, extra = "") => `<td style="padding:4pt 5pt;border-bottom:.5pt solid #E3EBE6;vertical-align:top;${der ? "text-align:right;white-space:nowrap;" : ""}${extra}">${t}</td>`;
-  const tdTotal = (t, der = false, span = 1) => `<td colspan="${span}" style="padding:4pt 5pt;border-top:1.5pt solid ${verde};font-weight:bold;background:#F6FAF8;${der ? "text-align:right;white-space:nowrap;" : ""}">${t}</td>`;
-  const h2 = (t) => `<h2 style="font-size:11pt;color:#1B4332;text-transform:uppercase;letter-spacing:.5pt;border-bottom:1.5pt solid #1B4332;padding-bottom:2pt;margin:14pt 0 6pt">${t}</h2>`;
-  const tabla = (cabecera, cuerpo, pie = "") =>
-    `<table style="width:100%;border-collapse:collapse;font-size:9pt"><thead><tr>${cabecera}</tr></thead><tbody>${cuerpo}</tbody>${pie ? `<tfoot><tr>${pie}</tr></tfoot>` : ""}</table>`;
+  const hex = (c) => c.replace("#", "").toUpperCase();
+  const ANCHO = 10206; // A4 (11906) menos márgenes de 850 a cada lado, en twips
+  const SIN = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const sinBordes = { top: SIN, bottom: SIN, left: SIN, right: SIN, insideHorizontal: SIN, insideVertical: SIN };
+  const run = (texto, o = {}) => new D.TextRun({ text: String(texto), font: "Segoe UI", size: o.size || 16, bold: o.bold, italics: o.italics, color: hex(o.color || ED.tinta), shading: o.fondo ? { type: D.ShadingType.CLEAR, color: "auto", fill: hex(o.fondo) } : undefined, characterSpacing: o.espaciado });
+  const par = (hijos, o = {}) => new D.Paragraph({ children: Array.isArray(hijos) ? hijos : [hijos], alignment: o.der ? D.AlignmentType.RIGHT : o.centro ? D.AlignmentType.CENTER : D.AlignmentType.LEFT, spacing: { before: o.antes || 0, after: o.despues || 0 }, keepNext: o.keepNext, border: o.borde });
+  const celda = (parrafos, o = {}) => new D.TableCell({
+    children: Array.isArray(parrafos) ? parrafos : [parrafos],
+    width: o.ancho ? { size: o.ancho, type: D.WidthType.DXA } : undefined,
+    columnSpan: o.span,
+    shading: o.fondo ? { type: D.ShadingType.CLEAR, color: "auto", fill: hex(o.fondo) } : undefined,
+    margins: { top: o.mt ?? 70, bottom: o.mb ?? 70, left: o.ml ?? 70, right: o.mr ?? 70 },
+    verticalAlign: o.va || D.VerticalAlign.TOP,
+    borders: o.bordes
+  });
+  const linea = (color, size = 4) => ({ style: D.BorderStyle.SINGLE, size, color: hex(color) });
+  const bordesFila = (esCab, esTotal) => ({
+    top: esTotal ? linea(ED.verde2, 12) : SIN,
+    bottom: esCab ? linea("#B9CCC2", 8) : esTotal ? SIN : linea(ED.linea, 4),
+    left: SIN, right: SIN
+  });
+  // Tabla editorial: cabecera repetida en cada página, filas que no se parten, total con línea verde
+  const tablaEditorial = (anchos, cabeceras, filas, total, derechas) => {
+    const fila = (valores, tipo) => new D.TableRow({
+      tableHeader: tipo === "cab",
+      cantSplit: true,
+      children: valores.map((v, i) => {
+        if (v && v.span) {
+          return celda(v.parrafos, { span: v.span, ancho: anchos.slice(i, i + v.span).reduce((a, b) => a + b, 0), fondo: tipo === "total" ? ED.totalFondo : undefined, bordes: bordesFila(false, tipo === "total") });
+        }
+        const parrafos = v instanceof D.Paragraph ? [v] : Array.isArray(v) ? v
+          : [par(run(tipo === "cab" ? String(v).toUpperCase() : v, { size: tipo === "cab" ? 13 : 16, bold: tipo !== "fila", color: tipo === "cab" ? ED.cabTexto : ED.tinta }), { der: derechas.includes(i) })];
+        return celda(parrafos, { ancho: anchos[i], fondo: tipo === "cab" ? ED.cabTabla : tipo === "total" ? ED.totalFondo : undefined, bordes: bordesFila(tipo === "cab", tipo === "total") });
+      })
+    });
+    return new D.Table({
+      width: { size: anchos.reduce((a, b) => a + b, 0), type: D.WidthType.DXA },
+      columnWidths: anchos,
+      layout: D.TableLayoutType.FIXED,
+      borders: sinBordes,
+      rows: [fila(cabeceras, "cab"), ...filas.map(f => fila(f, "fila")), ...(total ? [fila(total, "total")] : [])]
+    });
+  };
+  const seccion = (titulo) => par(run(titulo.toUpperCase(), { size: 19, bold: true, color: ED.verde2, espaciado: 12 }),
+    { antes: 280, despues: 120, keepNext: true, borde: { bottom: linea(ED.verde2, 12) } });
+  const nota = (texto, antes = 80) => par(run(texto, { size: 14, color: ED.gris }), { antes });
+  const derecha = (texto, o = {}) => par(run(sinCorte(texto), { size: 16, ...o }), { der: true });
+  const conSub = (principal, sub, o = {}) => [par(run(principal, { size: o.size || 16, bold: o.bold, color: o.color })), ...(sub ? [par(run(sub, { size: 13, color: ED.gris, italics: o.subItalica }))] : [])];
 
-  const kpi = (titulo, valor, detalle) =>
-    `<td style="width:25%;border:1pt solid #D5E2DB;border-top:3pt solid #1B4332;padding:6pt 8pt">
-      <p style="margin:0;font-size:8pt;color:#5B6B63;text-transform:uppercase">${titulo}</p>
-      <p style="margin:2pt 0;font-size:14pt;font-weight:bold;color:#1B4332;white-space:nowrap">${valor}</p>
-      <p style="margin:0;font-size:8pt;color:#5B6B63">${detalle}</p></td>`;
+  // Cabecera tipo brief
+  const banda = new D.Table({
+    width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: [7700, 2506], layout: D.TableLayoutType.FIXED, borders: sinBordes,
+    rows: [new D.TableRow({ children: [
+      celda([
+        par(run("RESERVA NACIONAL TAMBOPATA · VIGILANCIA Y CONTROL", { size: 13, color: ED.bandaSub, espaciado: 14 })),
+        par(run("Resumen de Fondos y Presupuesto", { size: 32, bold: true, color: "#FFFFFF" }), { antes: 40, despues: 40 }),
+        par(run(r.filtros, { size: 16, color: ED.bandaMeta }))
+      ], { ancho: 7700, fondo: ED.verde, mt: 220, mb: 200, ml: 260, mr: 120 }),
+      celda([
+        par(run("Emitido", { size: 14, color: ED.bandaMeta }), { der: true }),
+        par(run(r.fechaCorta, { size: 20, bold: true, color: "#FFFFFF" }), { der: true }),
+        par(run(`${r.movimientos.length} ${r.movimientos.length === 1 ? "movimiento" : "movimientos"}`, { size: 14, color: ED.bandaMeta }), { der: true })
+      ], { ancho: 2506, fondo: ED.verde, mt: 220, mb: 200, ml: 120, mr: 260, va: D.VerticalAlign.CENTER })
+    ] })]
+  });
 
-  const fuentes = r.fuentes.map(f => `<tr>
-      ${td(`<b>${e(f.nombre)}</b>${f.codigo ? `<br><span style="color:#6B7B73;font-size:8pt;white-space:nowrap">${e(f.codigo)}</span>` : ""}`, false, f.vigente ? "" : "color:#8A978F;")}
-      ${td(e(f.estado))}${td(soles(f.asignado), true)}${td(soles(f.gastado), true)}${td(soles(f.rendido), true)}
-      ${td(soles(f.pendiente), true)}${td(soles(f.saldo), true)}${td(pct1(f.pct), true)}</tr>`).join("");
+  // Indicadores
+  const kpiCelda = (titulo, valor, detalle, alerta) => celda([
+    par(run(titulo.toUpperCase(), { size: 13, color: ED.gris, espaciado: 8 })),
+    par(run(sinCorte(valor), { size: 26, bold: true, color: alerta ? ED.pendTexto : ED.verde2 }), { antes: 30, despues: 20 }),
+    par(run(detalle, { size: 14, color: ED.gris }))
+  ], { ancho: 2400, mt: 110, mb: 110, ml: 130, mr: 100, bordes: {
+    top: linea(alerta ? "#B7791F" : ED.verde2, 24), bottom: linea(ED.borde, 6), left: linea(ED.borde, 6), right: linea(ED.borde, 6)
+  } });
+  const espacio = () => celda(par(run("")), { ancho: 202, mt: 0, mb: 0, ml: 0, mr: 0, bordes: { top: SIN, bottom: SIN, left: SIN, right: SIN } });
+  const kpis = new D.Table({
+    width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: [2400, 202, 2400, 202, 2400, 202, 2400], layout: D.TableLayoutType.FIXED, borders: sinBordes,
+    rows: [new D.TableRow({ children: [
+      kpiCelda("Presupuesto vigente", soles(k.asignado), `${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}`), espacio(),
+      kpiCelda("Ejecutado", soles(k.ejecutado), `${pct2(k.pct)} del presupuesto`), espacio(),
+      kpiCelda("Saldo disponible", soles(k.saldo), `Rendido ${soles(k.rendido)}`), espacio(),
+      kpiCelda("Pendiente de sustento", soles(k.pendiente), `${k.nPendientes} ${k.nPendientes === 1 ? "gasto" : "gastos"}`, k.nPendientes > 0)
+    ] })]
+  });
 
-  const cats = r.categorias.filas.map(c => `<tr>${td(e(c.nombre))}${td(soles(c.monto), true)}${td(pct1(c.pct), true)}</tr>`).join("")
-    || `<tr>${td("Sin gastos en este filtro")}${td("")}${td("")}</tr>`;
+  const lectura = new D.Table({
+    width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: [ANCHO], layout: D.TableLayoutType.FIXED, borders: sinBordes,
+    rows: [new D.TableRow({ children: [celda([
+      par(run("LECTURA EJECUTIVA", { size: 15, bold: true, color: ED.verde2, espaciado: 10 }), { despues: 40 }),
+      par(run(r.lectura.join(" "), { size: 16 }))
+    ], { ancho: ANCHO, fondo: ED.lectura, mt: 130, mb: 130, ml: 200, mr: 160, bordes: { left: linea(ED.verde2, 24), top: SIN, bottom: SIN, right: SIN } })] })]
+  });
 
-  const detalle = r.movimientos.map(m => `<tr>
-      ${td(`<span style="white-space:nowrap">${e(m.fechaTexto)}</span>`)}${td(e(m.fuente))}
-      ${td(e(m.concepto) + (m.observaciones ? `<br><i style="color:#6B7B73;font-size:8pt">${e(m.observaciones)}</i>` : ""))}
-      ${td(e(m.categoria))}${td(e(m.beneficiario), false, m.sinProveedor ? "color:#9B2C2C;font-style:italic;" : "")}
-      ${td(e(m.tipoComprobante) + (m.numeroComprobante ? `<br><span style="white-space:nowrap">${e(m.numeroComprobante)}</span>` : ""))}
-      ${td(e(m.montoTexto), true)}
-      ${td(`<span style="white-space:nowrap;font-weight:bold;color:${m.pendiente ? "#8A5A12" : "#1D6B40"}">${m.pendiente ? "Pendiente" : "Rendido"}</span>`)}</tr>`).join("")
-    || `<tr>${td("Sin gastos con estos filtros")}</tr>`;
+  const filaFuente = (f) => {
+    const c = f.vigente ? ED.tinta : ED.grisClaro;
+    return [conSub(f.nombre, f.codigo, { bold: true, color: c }), par(run(f.estado, { color: c })),
+      derecha(soles(f.asignado), { color: c }), derecha(soles(f.gastado), { color: c }), derecha(soles(f.rendido), { color: c }),
+      derecha(soles(f.pendiente), { color: c }), derecha(soles(f.saldo), { color: c }), derecha(pct2(f.pct), { color: c })];
+  };
+  const tablaFuentes = tablaEditorial([2206, 800, 1300, 1200, 1200, 1200, 1300, 1000],
+    ["Fuente", "Estado", "Asignado", "Ejecutado", "Rendido", "Pendiente", "Saldo", "% Ejec."],
+    r.fuentes.map(filaFuente),
+    ["Total vigente", "", sinCorte(soles(k.asignado)), sinCorte(soles(k.ejecutado)), sinCorte(soles(k.rendido)), sinCorte(soles(k.pendiente)), sinCorte(soles(k.saldo)), pct2(k.pct)],
+    [2, 3, 4, 5, 6, 7]);
 
-  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
-<head><meta charset="UTF-8"><title>Resumen de Fondos RNTAM</title>
-<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
-<style>
-  @page Seccion1 { size: 595.3pt 841.9pt; margin: 42pt 40pt 42pt 40pt; }
-  div.Seccion1 { page: Seccion1; }
-  body { font-family: "Segoe UI", Calibri, Arial, sans-serif; font-size: 10pt; color: #1D2A24; }
-</style></head>
-<body><div class="Seccion1">
-  <table style="width:100%;border-collapse:collapse"><tr>
-    <td style="background:${verde};color:#FFFFFF;padding:12pt 14pt">
-      <p style="margin:0;font-size:8pt;color:#A7D3BD;text-transform:uppercase;letter-spacing:1pt">Reserva Nacional Tambopata · Vigilancia y Control</p>
-      <p style="margin:2pt 0 3pt;font-size:17pt;font-weight:bold;color:#FFFFFF">Resumen de Fondos y Presupuesto</p>
-      <p style="margin:0;font-size:9pt;color:#D4E9DE">${e(r.filtros)} · Emitido: ${e(r.emitido)}</p>
-    </td></tr></table>
+  const tablaCategorias = tablaEditorial([3000, 1500, 1100],
+    ["Categoría", "Monto", "%"],
+    r.categorias.filas.map(c => [par([run("■ ", { color: c.color, size: 16 }), run(c.nombre)]), derecha(soles(c.monto)), derecha(pct2(c.pct))]),
+    ["Total", sinCorte(soles(r.categorias.total)), r.categorias.filas.length ? pct2(r.categorias.sumaPct) : "—"],
+    [1, 2]);
 
-  <table style="width:100%;border-collapse:separate;border-spacing:5pt;margin:8pt 0"><tr>
-    ${kpi("Presupuesto vigente", soles(k.asignado), `${k.nVigentes} ${k.nVigentes === 1 ? "fuente" : "fuentes"}`)}
-    ${kpi("Ejecutado", soles(k.ejecutado), `${pct1(k.pct)} del presupuesto`)}
-    ${kpi("Saldo disponible", soles(k.saldo), `Rendido ${soles(k.rendido)}`)}
-    ${kpi("Pendiente de sustento", soles(k.pendiente), `${k.nPendientes} ${k.nPendientes === 1 ? "gasto" : "gastos"}`)}
-  </tr></table>
+  const tablaDetalle = tablaEditorial([1100, 1320, 1600, 1400, 1330, 1300, 1180, 976],
+    ["Fecha", "Fuente", "Concepto", "Categoría", "Beneficiario / Proveedor", "Comprobante", "Monto", "Rendición"],
+    r.movimientos.map(m => [
+      par(run(m.fechaTexto, { size: 15 })), par(run(m.fuente, { size: 15 })),
+      conSub(m.concepto, m.observaciones, { subItalica: true, size: 15 }),
+      par(run(m.categoria.replace(/\//g, "/\u200B"), { size: 15 })),
+      par(run(m.beneficiario, m.sinProveedor ? { size: 15, italics: true, color: ED.falta } : { size: 15 })),
+      conSub(m.tipoComprobante, m.numeroComprobante ? sinCorte(m.numeroComprobante) : "", { size: 15 }),
+      derecha(m.montoTexto, { size: 15 }),
+      par(run(` ${m.pendiente ? "Pendiente" : "Rendido"} `, { size: 13, bold: true, color: m.pendiente ? ED.pendTexto : ED.okTexto, fondo: m.pendiente ? ED.pendFondo : ED.okFondo }))
+    ]),
+    [{ span: 6, parrafos: [par(run("Total del detalle", { bold: true }))] }, sinCorte(soles(r.totalMovimientos)), ""],
+    [6]);
 
-  <table style="width:100%;border-collapse:collapse"><tr><td style="background:#F1F7F3;border-left:3pt solid #1B4332;padding:7pt 10pt">
-    <p style="margin:0 0 3pt;font-weight:bold;color:#1B4332;text-transform:uppercase;font-size:9pt">Lectura ejecutiva</p>
-    <p style="margin:0">${r.lectura.map(e).join(" ")}</p></td></tr></table>
+  const firmas = new D.Table({
+    width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: [3100, 453, 3100, 453, 3100], layout: D.TableLayoutType.FIXED, borders: sinBordes,
+    rows: [new D.TableRow({ cantSplit: true, children: [["Elaborado por", "Especialista / Administración"], null, ["Revisado por", "Responsable de Vigilancia y Control"], null, ["Visto bueno", "Jefatura RNTAM"]]
+      .map(f => f ? celda([par(run(f[0], { size: 17 }), { centro: true }), par(run(f[1], { size: 13, color: ED.gris }), { centro: true })],
+        { ancho: 3100, mt: 60, bordes: { top: linea(ED.tinta, 8), bottom: SIN, left: SIN, right: SIN } })
+        : celda(par(run("")), { ancho: 453, bordes: { top: SIN, bottom: SIN, left: SIN, right: SIN } })) })]
+  });
 
-  ${h2("Situación por fuente")}
-  ${tabla(th("Fuente") + th("Estado") + th("Asignado", true) + th("Ejecutado", true) + th("Rendido", true) + th("Pendiente", true) + th("Saldo", true) + th("% Ejec.", true),
-    fuentes || `<tr>${td("Sin fuentes registradas")}</tr>`,
-    tdTotal("Total vigente", false, 2) + tdTotal(soles(k.asignado), true) + tdTotal(soles(k.ejecutado), true) + tdTotal(soles(k.rendido), true) + tdTotal(soles(k.pendiente), true) + tdTotal(soles(k.saldo), true) + tdTotal(pct1(k.pct), true))}
-  <p style="font-size:8pt;color:#5B6B63;margin:4pt 0 0">Las fuentes cerradas no suman en el total vigente.</p>
+  const pie = new D.Footer({ children: [new D.Paragraph({
+    border: { top: linea("#C9D6CF", 4) },
+    spacing: { before: 60 },
+    tabStops: [{ type: D.TabStopType.RIGHT, position: ANCHO }],
+    children: [
+      run(`Portal RNTAM · Fondos · Emitido ${r.fechaCorta} · ${NOTA_PIE_FONDOS}`, { size: 12, color: ED.gris }),
+      new D.TextRun({ children: ["\tElaboró: ______   V°B°: ______   ·   Página ", D.PageNumber.CURRENT, " de ", D.PageNumber.TOTAL_PAGES], font: "Segoe UI", size: 12, color: hex(ED.gris) })
+    ]
+  })] });
 
-  ${h2("Gasto por categoría")}
-  ${tabla(th("Categoría") + th("Monto", true) + th("%", true), cats,
-    tdTotal("Total") + tdTotal(soles(r.categorias.total), true) + tdTotal(r.categorias.filas.length ? pct1(r.categorias.sumaPct) : "—", true))}
-  ${r.categorias.nota ? `<p style="font-size:8pt;color:#5B6B63;margin:4pt 0 0">${e(r.categorias.nota)}</p>` : ""}
-
-  ${h2("Detalle de gastos")}
-  ${tabla(th("Fecha") + th("Fuente") + th("Concepto") + th("Categoría") + th("Beneficiario / Proveedor") + th("Comprobante") + th("Monto", true) + th("Rendición"),
-    detalle, tdTotal("Total del detalle", false, 6) + tdTotal(soles(r.totalMovimientos), true) + tdTotal(""))}
-
-  <p style="font-size:8pt;color:#5B6B63;margin:8pt 0 0">${e(NOTA_REDONDEO_FONDOS)}</p>
-
-  <table style="width:100%;margin-top:48pt;border-collapse:separate;border-spacing:18pt 0"><tr>
-    <td style="border-top:1pt solid #1D2A24;text-align:center;padding-top:3pt;font-size:9pt">Elaborado por<br><span style="color:#5B6B63;font-size:8pt">Especialista / Administración</span></td>
-    <td style="border-top:1pt solid #1D2A24;text-align:center;padding-top:3pt;font-size:9pt">Revisado por<br><span style="color:#5B6B63;font-size:8pt">Responsable de Vigilancia y Control</span></td>
-    <td style="border-top:1pt solid #1D2A24;text-align:center;padding-top:3pt;font-size:9pt">Visto bueno<br><span style="color:#5B6B63;font-size:8pt">Jefatura RNTAM</span></td>
-  </tr></table>
-
-</div></body></html>`;
+  return new D.Document({
+    creator: "Portal RNTAM",
+    title: `Resumen de Fondos RNTAM — ${r.fechaCorta}`,
+    styles: { default: { document: { run: { font: "Segoe UI", size: 16, color: hex(ED.tinta) } } } },
+    sections: [{
+      properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 680, bottom: 900, left: 850, right: 850, footer: 400 } } },
+      footers: { default: pie },
+      children: [
+        banda,
+        par(run(""), { despues: 60 }), kpis,
+        par(run(""), { despues: 60 }), lectura,
+        seccion("Situación por fuente"), tablaFuentes,
+        nota("Las fuentes cerradas se muestran en gris y no suman en el total vigente."),
+        seccion("Gasto por categoría"), tablaCategorias,
+        ...(r.categorias.nota ? [nota(r.categorias.nota)] : []),
+        nota(`Criterios del reporte: ${r.filtros}. El detalle y el desglose por categoría siguen estos filtros; la situación por fuente y los indicadores muestran el total vigente.`, 120),
+        seccion("Detalle de gastos"), tablaDetalle,
+        par(run(""), { antes: 1450, keepNext: true }), firmas
+      ]
+    }]
+  });
 }
 
-document.getElementById("btn-exportar-word").addEventListener("click", () => {
+document.getElementById("btn-exportar-word").addEventListener("click", (ev) => {
   if (!puedeExportarFondos()) return;
-  descargarArchivo(htmlReporteFondosWord(construirReporteFondos()),
-    `resumen_fondos_rntam_${formatearISO(new Date())}.doc`, "application/msword");
+  conBotonOcupado(ev.currentTarget, async () => {
+    await cargarLibreriaFondos("docx");
+    const blob = await window.docx.Packer.toBlob(documentoWordFondos(construirReporteFondos()));
+    const enlace = document.createElement("a");
+    enlace.href = URL.createObjectURL(blob);
+    enlace.download = nombreArchivoFondos("docx");
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+  });
 });
 
 // =========================================================================
