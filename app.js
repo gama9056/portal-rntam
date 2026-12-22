@@ -2502,6 +2502,15 @@ document.getElementById("filtro-mapa-formato").addEventListener("click", (e) => 
   renderizarListaMapas();
 });
 
+// Quita de una vez categoría, año, sector, formato y texto buscado
+document.getElementById("btn-limpiar-filtros-mapas").addEventListener("click", () => {
+  [filtroMapaCategoria, filtroMapaAnio, filtroMapaSector, buscadorMapa].forEach(campo => { campo.value = ""; });
+  mapaFiltroFormato = "todos";
+  document.querySelectorAll("#filtro-mapa-formato .chip-filter")
+    .forEach(b => b.classList.toggle("active", b.dataset.formato === "todos"));
+  renderizarListaMapas();
+});
+
 // ---------- Visor (panel derecho) ----------
 function pestanaMapasVisible() {
   return document.getElementById("mapas").classList.contains("active");

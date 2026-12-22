@@ -3209,3 +3209,6 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
   font-size: 0.84rem;
   padding: 0.45rem 0.65rem;
 }
+
+.mapa-busqueda-fila { margin-bottom: 0.65rem; }
+.mapa-busqueda-fila .search-compact { margin: 0; }
