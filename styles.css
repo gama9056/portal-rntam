@@ -3290,3 +3290,5 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 @media (max-width: 1024px) {
   .dron-mapa { flex: 0 0 280px; }
 }
+
+.leaflet-bar a.dron-ajustar-vista { display: flex; align-items: center; justify-content: center; }

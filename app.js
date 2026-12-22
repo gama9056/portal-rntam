@@ -814,6 +814,7 @@ async function cargarCapasLimites(mapa, controlCapas, conPopup) {
         }
       });
       capaGeo.addTo(mapa);
+      mapa.extensionLimites = (mapa.extensionLimites || L.latLngBounds([])).extend(capaGeo.getBounds());
       controlCapas.addOverlay(capaGeo, capa.nombre);
     } catch (err) {
       console.error(`No se pudo cargar la capa ${capa.nombre}:`, err.message);
@@ -822,8 +823,8 @@ async function cargarCapasLimites(mapa, controlCapas, conPopup) {
 }
 
 // Mapa base común (Personal y Dron 360°): satélite, calles y límites oficiales
-function crearMapaBase(idContenedor, { conPopup = true } = {}) {
-  const mapa = L.map(idContenedor).setView([-12.78, -69.45], 9);
+function crearMapaBase(idContenedor, { conPopup = true, opciones = {} } = {}) {
+  const mapa = L.map(idContenedor, opciones).setView([-12.78, -69.45], 9);
 
   // Capa base por defecto: satélite (Esri World Imagery, sin API key)
   const capaSatelite = L.tileLayer(
@@ -846,7 +847,7 @@ function crearMapaBase(idContenedor, { conPopup = true } = {}) {
     null,
     { position: "topright" }
   ).addTo(mapa);
-  cargarCapasLimites(mapa, controlCapas, conPopup);
+  mapa.limitesListos = cargarCapasLimites(mapa, controlCapas, conPopup);
   return mapa;
 }
 
@@ -1947,6 +1948,7 @@ let mapaDron = null;
 let puntosDron = [];              // [{ coords, exacto, vuelos, marker }]
 let clavePuntosDron = "";         // evita reencuadrar si los puntos no cambiaron
 let encuadreDronPendiente = false;
+let vistaGeneralDron = false;     // true mientras se ve la extensión completa, sin mover el mapa
 let mapaSelectorDron = null;
 let marcadorSelectorDron = null;
 const filtroDronAnio = document.getElementById("filtro-dron-anio");
@@ -2212,13 +2214,38 @@ function abrirVueloDesdeMapa(vuelo) {
   document.querySelector(`.dron-item[data-id="${vuelo.id}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
-function encuadrarPuntosDron() {
-  if (!mapaDron || puntosDron.length === 0) return;
+function hayFiltrosDron() {
+  return !!(filtroDronSector.value || filtroDronAnio.value || buscadorDron.value.trim()) || dronFiltroPrivacidad !== "todos";
+}
+
+// Equivale a "Zoom to layer" con la Reserva y la Zona de Amortiguamiento seleccionadas
+function verExtensionDron() {
+  if (!mapaDron) return;
   if (!mapaDron.getContainer().clientWidth) {
     encuadreDronPendiente = true;
     return;
   }
   encuadreDronPendiente = false;
+  mapaDron.closePopup();
+  const extension = mapaDron.extensionLimites || L.latLngBounds(PUNTOS_MAPA.map(p => p.coords));
+  mapaDron.fitBounds(extension, { padding: [8, 8], animate: false });
+  vistaGeneralDron = true;
+}
+
+// Con filtros se acerca a los vuelos encontrados; sin filtros muestra toda la extensión
+function encuadrarMapaDron() {
+  if (!mapaDron) return;
+  if (!hayFiltrosDron()) {
+    verExtensionDron();
+    return;
+  }
+  if (puntosDron.length === 0) return;
+  if (!mapaDron.getContainer().clientWidth) {
+    encuadreDronPendiente = true;
+    return;
+  }
+  encuadreDronPendiente = false;
+  vistaGeneralDron = false;
   mapaDron.fitBounds(L.latLngBounds(puntosDron.map(p => p.coords)), { padding: [28, 28], maxZoom: 13, animate: false });
 }
 
@@ -2254,7 +2281,7 @@ function renderizarPuntosDron(vuelos) {
   const clave = [...grupos.keys()].sort().join(";");
   if (clave !== clavePuntosDron) {
     clavePuntosDron = clave;
-    encuadrarPuntosDron();
+    encuadrarMapaDron();
   }
 }
 
@@ -2273,11 +2300,34 @@ function resaltarPuntoDron() {
 // Se crea al abrir la pestaña: Leaflet necesita un contenedor visible
 function inicializarMapaDron() {
   if (mapaDron) return;
-  mapaDron = crearMapaBase("dron-mapa");
+  // zoomSnap fino: el encuadre aprovecha todo el recuadro
+  mapaDron = crearMapaBase("dron-mapa", { opciones: { zoomSnap: 0.25 } });
+  mapaDron.on("dragstart zoomstart", () => { vistaGeneralDron = false; });
+
+  const controlVista = L.control({ position: "topleft" });
+  controlVista.onAdd = () => {
+    const caja = L.DomUtil.create("div", "leaflet-bar");
+    const boton = L.DomUtil.create("a", "dron-ajustar-vista", caja);
+    boton.href = "#";
+    boton.title = "Ajustar a vista: toda la Reserva y su Zona de Amortiguamiento";
+    boton.setAttribute("role", "button");
+    boton.setAttribute("aria-label", boton.title);
+    boton.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.2"/></svg>`;
+    L.DomEvent.disableClickPropagation(caja);
+    L.DomEvent.on(boton, "click", (e) => {
+      L.DomEvent.preventDefault(e);
+      verExtensionDron();
+    });
+    return caja;
+  };
+  controlVista.addTo(mapaDron);
+  mapaDron.limitesListos.then(() => { if (vistaGeneralDron) verExtensionDron(); });
+
   new ResizeObserver(() => {
     if (!mapaDron.getContainer().clientWidth) return;
     mapaDron.invalidateSize();
-    if (encuadreDronPendiente) encuadrarPuntosDron();
+    if (encuadreDronPendiente) encuadrarMapaDron();
+    else if (vistaGeneralDron) verExtensionDron();
   }).observe(mapaDron.getContainer());
   renderizarListaDron();
 }
@@ -2366,6 +2416,7 @@ document.getElementById("btn-limpiar-filtros-dron").addEventListener("click", ()
   document.querySelectorAll("#filtro-dron-privacidad .chip-filter")
     .forEach(b => b.classList.toggle("active", b.dataset.priv === "todos"));
   renderizarListaDron();
+  verExtensionDron();
 });
 
 // Divisor: oculta o muestra el panel izquierdo para ampliar el visor (Mapas y Dron 360°)
