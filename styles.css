@@ -3103,3 +3103,109 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 .fuente-montos b,
 .kpi-box strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* =========================================================================
+   MAPAS: divisor colapsable, filtros compactos, observaciones y categorías
+   ========================================================================= */
+#mapas .mapa-viewer-panel { position: relative; min-width: 0; }
+
+.mapa-divisor {
+  position: absolute;
+  top: 50%;
+  left: -0.575rem;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: 1.5rem;
+  height: 3.2rem;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--heading);
+  font-size: 1rem;
+  line-height: 1;
+  opacity: 0.75;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.mapa-divisor:hover,
+.mapa-divisor:focus-visible { opacity: 1; }
+
+@media (min-width: 1025px) {
+  .mapa-layout.catalogo-oculto { grid-template-columns: minmax(0, 1fr); }
+  .mapa-layout.catalogo-oculto .mapa-list-panel { display: none; }
+  .mapa-layout.catalogo-oculto .mapa-divisor { left: 0; transform: translate(0, -50%); width: 1.15rem; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+}
+@media (max-width: 1024px) {
+  .mapa-divisor { display: none; }
+}
+
+#mapas .mapa-filter-select { margin-bottom: 0.4rem; }
+.mapa-filtros-linea {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.45rem;
+}
+.mapa-filtros-linea .mapa-filter-select { flex: 1 1 140px; width: auto; min-width: 0; }
+.mapa-filtros-linea .agenda-filters { flex: 0 0 auto; flex-wrap: nowrap; margin-bottom: 0.4rem; }
+.mapa-filtros-linea .chip-filter { padding: 0.32rem 0.6rem; }
+
+.mapa-visor-notas { display: flex; align-items: flex-start; gap: 0.6rem; }
+.mapa-visor-notas.hidden { display: none; }
+.mapa-notas-texto { flex: 1; min-width: 0; max-height: 5.5rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mapa-visor-notas.vacia { background: transparent; border-left-color: transparent; padding: 0; }
+.mapa-visor-notas textarea { flex: 1; min-width: 0; min-height: 3.4rem; resize: vertical; }
+.mapa-notas-accion {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.2rem;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.mapa-notas-accion:hover { color: var(--heading); text-decoration: underline; }
+
+.mapa-categoria-campo { display: flex; gap: 0.45rem; align-items: center; }
+.mapa-categoria-etiqueta { display: flex; justify-content: space-between; align-items: baseline; }
+.mapa-categoria-etiqueta .mapa-notas-accion { color: var(--heading); text-decoration: underline; }
+.mapa-categoria-campo input { flex: 1; min-width: 0; }
+
+.mapa-categorias-lista {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.mapa-categorias-lista li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.mapa-categorias-lista input { flex: 1 1 160px; min-width: 0; padding: 0.35rem 0.5rem; font-size: 0.84rem; }
+.mapa-categorias-lista .conteo { flex: 0 0 4.2rem; font-size: 0.76rem; color: var(--text-muted); }
+.mapa-categoria-mover { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; font-size: 0.8rem; }
+.mapa-categoria-mover.hidden { display: none; }
+.mapa-categoria-mover select { flex: 1 1 160px; min-width: 0; padding: 0.35rem 0.5rem; font-size: 0.82rem; }
+
+#form-categoria-mapa input,
+.mapa-categorias-lista input,
+.mapa-categoria-mover select,
+.mapa-visor-notas textarea {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.84rem;
+  padding: 0.45rem 0.65rem;
+}

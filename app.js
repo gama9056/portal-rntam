@@ -1881,6 +1881,11 @@ btnEliminarEvento.addEventListener("click", async () => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    // Se abre encima del formulario de mapa: Escape cierra solo esta ventana
+    if (!modalCategoriasMapa.classList.contains("hidden")) {
+      cerrarModalCategoriasMapa();
+      return;
+    }
     cerrarModalNuevoDoc();
     cerrarVentanaPerfil();
     cerrarModalEditar();
@@ -2294,6 +2299,10 @@ const btnMapaAbrir = document.getElementById("btn-mapa-abrir");
 const btnMapaDescargar = document.getElementById("btn-mapa-descargar");
 const btnEditarMapa = document.getElementById("btn-editar-mapa");
 const btnEliminarMapa = document.getElementById("btn-eliminar-mapa");
+const mapaLayout = document.querySelector("#mapas .mapa-layout");
+const btnCatalogoMapas = document.getElementById("btn-catalogo-mapas");
+const mapaCategoriaSelect = document.getElementById("mapa-categoria");
+const modalCategoriasMapa = document.getElementById("modal-categorias-mapa");
 const mapaEnlaceInput = document.getElementById("mapa-enlace");
 const mapaEnlaceAyuda = document.getElementById("mapa-enlace-ayuda");
 const mapaPreviewMini = document.getElementById("mapa-preview-mini");
@@ -2311,6 +2320,7 @@ const CATEGORIAS_MAPA_BASE = [
 const AYUDA_ENLACE_MAPA = 'El archivo debe estar compartido como "Cualquier persona con el enlace".';
 
 let mapasCache = [];
+let categoriasMapaCache = null;
 let mapaActivo = null;
 let mapaFiltroFormato = "todos";
 let mapaVistaPendiente = false; // la vista se monta cuando la pestaña es visible
@@ -2343,30 +2353,27 @@ function extraerIdDrive(entrada) {
   return null;
 }
 
-function construirUrlsDrive(fileId) {
+function construirUrlsDrive(fileId, anchoImagen = 4000) {
   const id = encodeURIComponent(fileId);
   return {
     preview: `https://drive.google.com/file/d/${id}/preview`,
     ver: `https://drive.google.com/file/d/${id}/view`,
     descarga: `https://drive.google.com/uc?export=download&id=${id}`,
-    imagen: `https://drive.google.com/thumbnail?id=${id}&sz=w4000`
+    imagen: `https://drive.google.com/thumbnail?id=${id}&sz=w${anchoImagen}`
   };
 }
 
 // ---------- Carga y filtros ----------
 async function cargarMapas() {
-  const { data, error } = await db
-    .from("mapas")
-    .select("*")
-    .order("fecha_mapa", { ascending: false })
-    .order("id", { ascending: false });
+  const [resMapas, resCategorias] = await Promise.all([
+    db.from("mapas").select("*").order("fecha_mapa", { ascending: false }).order("id", { ascending: false }),
+    db.from("categorias_mapa").select("id, nombre").order("nombre")
+  ]);
 
-  if (error) {
-    console.warn("Tabla mapas aún no disponible o sin registros:", error.message);
-    mapasCache = [];
-  } else {
-    mapasCache = data || [];
-  }
+  if (resMapas.error) console.warn("Tabla mapas aún no disponible o sin registros:", resMapas.error.message);
+  mapasCache = resMapas.data || [];
+  // null = la tabla de categorías aún no existe (falta ejecutar supabase/mapas_categorias.sql)
+  categoriasMapaCache = resCategorias.error ? null : (resCategorias.data || []);
 
   actualizarOpcionesFiltroMapas();
   renderizarListaMapas();
@@ -2383,23 +2390,39 @@ function anioDeMapa(mapa) {
   return String(mapa.fecha_mapa || "").slice(0, 4);
 }
 
-function actualizarOpcionesFiltroMapas() {
-  const categorias = new Map();
-  CATEGORIAS_MAPA_BASE.forEach(c => categorias.set(c.toLowerCase(), c));
+function nombresCategoriasMapa() {
+  if (categoriasMapaCache) {
+    return categoriasMapaCache.map(c => c.nombre).sort((a, b) => a.localeCompare(b, "es"));
+  }
+  const categorias = new Map(CATEGORIAS_MAPA_BASE.map(c => [c.toLowerCase(), c]));
   mapasCache.forEach(m => {
     const c = String(m.categoria || "").trim();
     if (c && !categorias.has(c.toLowerCase())) categorias.set(c.toLowerCase(), c);
   });
-  const listaCategorias = Array.from(categorias.values());
+  return [...categorias.values()];
+}
 
-  document.getElementById("datalist-categorias-mapa").innerHTML = listaCategorias
-    .map(c => `<option value="${escaparHTML(c)}">`)
-    .join("");
+const contarMapasDeCategoria = (nombre) =>
+  mapasCache.filter(m => (m.categoria || "").toLowerCase() === nombre.toLowerCase()).length;
 
-  const catPrevia = filtroMapaCategoria.value;
-  filtroMapaCategoria.innerHTML = `<option value="">Todas las categorías</option>` +
-    listaCategorias.map(c => `<option value="${escaparHTML(c)}">${escaparHTML(c)}</option>`).join("");
-  if (listaCategorias.includes(catPrevia)) filtroMapaCategoria.value = catPrevia;
+// Observación visible: se omite si solo repite el título.
+function observacionMapa(mapa) {
+  const texto = String(mapa.descripcion || "").trim();
+  return texto.toLowerCase() === String(mapa.titulo || "").trim().toLowerCase() ? "" : texto;
+}
+
+function llenarSelectConservando(select, opcionVacia, opciones) {
+  const previo = select.value;
+  select.innerHTML = `<option value="">${opcionVacia}</option>` + opciones;
+  if ([...select.options].some(o => o.value === previo)) select.value = previo;
+}
+
+function actualizarOpcionesFiltroMapas() {
+  const nombres = nombresCategoriasMapa();
+  llenarSelectConservando(filtroMapaCategoria, "Todas las categorías", nombres
+    .map(c => `<option value="${escaparHTML(c)}">${escaparHTML(c)} (${contarMapasDeCategoria(c)})</option>`).join(""));
+  llenarSelectConservando(mapaCategoriaSelect, "Elige una categoría", nombres
+    .map(c => `<option value="${escaparHTML(c)}">${escaparHTML(c)}</option>`).join(""));
 
   const anios = [...new Set(mapasCache.map(anioDeMapa).filter(Boolean))].sort().reverse();
   const anioPrevio = filtroMapaAnio.value;
@@ -2452,7 +2475,7 @@ function renderizarListaMapas() {
       </div>
       <div class="agenda-item-title">${escaparHTML(m.titulo)}</div>
       <div class="agenda-item-sub">${escaparHTML(formatearNombreUbicacion(m.sector))} · ${formatearFechaPeru(m.fecha_mapa)}</div>
-      ${m.descripcion ? `<div class="mapa-item-desc">${escaparHTML(m.descripcion)}</div>` : ""}
+      ${observacionMapa(m) ? `<div class="mapa-item-desc">${escaparHTML(observacionMapa(m))}</div>` : ""}
     `;
 
     card.addEventListener("click", () => seleccionarMapa(m));
@@ -2499,6 +2522,8 @@ function limpiarVisorMapa() {
     `<span>Elige un mapa del catálogo izquierdo para visualizarlo aquí</span>`;
   ocultarCapasVisorMapa();
   mapaIframe.src = "about:blank";
+  clearTimeout(mapaReintentoTimer);
+  delete mapaImg.dataset.driveId;
   mapaImg.removeAttribute("src");
   document.getElementById("mapa-empty-state").classList.remove("hidden");
   document.getElementById("mapa-visor-notas").classList.add("hidden");
@@ -2522,19 +2547,16 @@ function seleccionarMapa(mapa) {
   if (mapa.fuente) meta.push(`<span><strong>Fuente:</strong> ${escaparHTML(mapa.fuente)}</span>`);
   document.getElementById("mapa-visor-meta").innerHTML = meta.join("");
 
-  btnMapaAbrir.href = urls.ver;
+  // "Abrir en Drive" es solo para el administrador
+  if (esAdmin) btnMapaAbrir.href = urls.ver;
+  else btnMapaAbrir.removeAttribute("href");
+  btnMapaAbrir.classList.toggle("hidden", !esAdmin);
   btnMapaDescargar.href = urls.descarga;
-  [btnMapaPantalla, btnMapaAbrir, btnMapaDescargar].forEach(b => b.classList.remove("hidden"));
+  [btnMapaPantalla, btnMapaDescargar].forEach(b => b.classList.remove("hidden"));
   btnEditarMapa.classList.toggle("hidden", !esAdmin);
   btnEliminarMapa.classList.toggle("hidden", !esAdmin);
 
-  const notas = document.getElementById("mapa-visor-notas");
-  if (mapa.descripcion && mapa.descripcion.trim() !== "") {
-    notas.textContent = mapa.descripcion;
-    notas.classList.remove("hidden");
-  } else {
-    notas.classList.add("hidden");
-  }
+  pintarObservacionMapa();
 
   document.getElementById("mapa-empty-state").classList.add("hidden");
   document.querySelectorAll(".mapa-item").forEach(el => {
@@ -2548,6 +2570,60 @@ function seleccionarMapa(mapa) {
   }
 }
 
+// ---------- Observaciones (franja inferior) ----------
+function crearBotonNota(texto, alPulsar) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = "mapa-notas-accion";
+  boton.textContent = texto;
+  boton.addEventListener("click", alPulsar);
+  return boton;
+}
+
+function pintarObservacionMapa() {
+  const notas = document.getElementById("mapa-visor-notas");
+  const texto = observacionMapa(mapaActivo);
+  notas.innerHTML = "";
+  notas.classList.toggle("vacia", !texto);
+  notas.classList.toggle("hidden", !texto && !esAdmin);
+  if (texto) {
+    const parrafo = document.createElement("div");
+    parrafo.className = "mapa-notas-texto";
+    parrafo.textContent = texto;
+    notas.appendChild(parrafo);
+  }
+  if (esAdmin) notas.appendChild(crearBotonNota(texto ? "Editar" : "+ Agregar observación", editarObservacionMapa));
+}
+
+function editarObservacionMapa() {
+  if (!esAdmin || !mapaActivo) return;
+  const mapa = mapaActivo;
+  const notas = document.getElementById("mapa-visor-notas");
+  const area = document.createElement("textarea");
+  area.value = observacionMapa(mapa);
+  area.setAttribute("aria-label", "Observaciones del mapa");
+  const guardar = crearBotonNota("Guardar", async () => {
+    guardar.disabled = true;
+    const descripcion = area.value.trim();
+    const { data, error } = await db.from("mapas").update({ descripcion }).eq("id", mapa.id).select().single();
+    guardar.disabled = false;
+    if (error) {
+      alert("No se pudo guardar la observación: " + error.message);
+      return;
+    }
+    mapasCache = mapasCache.map(m => (m.id === data.id ? data : m));
+    if (mapaActivo && mapaActivo.id === data.id) {
+      mapaActivo = data;
+      pintarObservacionMapa();
+    }
+    renderizarListaMapas();
+  });
+  notas.innerHTML = "";
+  notas.classList.remove("vacia");
+  notas.append(area, guardar, crearBotonNota("Cancelar", pintarObservacionMapa));
+  area.focus();
+}
+
 // Monta el PDF (iframe de Drive) o la imagen (con zoom) del mapa activo.
 function montarVistaMapa() {
   mapaVistaPendiente = false;
@@ -2559,13 +2635,14 @@ function montarVistaMapa() {
     mapaIframe.src = "about:blank";
     mapaImgViewport.classList.remove("hidden");
     mapaZoomControls.classList.remove("hidden");
-    if (mapaImg.getAttribute("src") === urls.imagen && mapaImg.complete && mapaImg.naturalWidth) {
+    if (mapaImg.dataset.driveId === mapaActivo.drive_id && mapaImg.complete && mapaImg.naturalWidth) {
       ajustarZoomMapa();
     } else {
-      mapaImg.style.visibility = "hidden";
-      mapaImg.src = urls.imagen;
+      mapaImg.dataset.driveId = mapaActivo.drive_id;
+      cargarImagenMapa(0);
     }
   } else {
+    clearTimeout(mapaReintentoTimer);
     mapaImg.removeAttribute("src");
     mapaIframe.classList.remove("hidden");
     if (mapaIframe.src !== urls.preview) mapaIframe.src = urls.preview;
@@ -2575,30 +2652,53 @@ function montarVistaMapa() {
 function cargarVistaMapaPendiente() {
   if (mapaVistaPendiente) {
     montarVistaMapa();
-  } else if (mapaActivo && mapaActivo.formato === "Imagen") {
-    requestAnimationFrame(ajustarZoomMapa);
   }
 }
 
-// Si Drive no entrega la imagen (archivo privado o no es imagen), se usa su visor.
+// Google limita las descargas seguidas (error 429): se reintenta con pausas y luego se baja la
+// resolución. Solo si todo falla (archivo privado o no es imagen) se usa el visor de Drive.
+const ANCHOS_IMAGEN_MAPA = [6000, 6000, 2000]; // A3 a 300 ppp = 4961 px
+let mapaIntentoImagen = 0;
+let mapaReintentoTimer = null;
+
+function mostrarAvisoMapa(texto) {
+  mapaAviso.textContent = texto;
+  mapaAviso.classList.toggle("hidden", !texto);
+}
+
+function cargarImagenMapa(intento) {
+  clearTimeout(mapaReintentoTimer);
+  mapaIntentoImagen = intento;
+  mapaImg.style.visibility = "hidden";
+  mostrarAvisoMapa("Cargando lámina…");
+  mapaImg.src = construirUrlsDrive(mapaActivo.drive_id, ANCHOS_IMAGEN_MAPA[intento]).imagen;
+}
+
 mapaImg.addEventListener("load", () => {
   mapaImg.style.visibility = "visible";
+  mostrarAvisoMapa("");
   ajustarZoomMapa();
 });
 
 mapaImg.addEventListener("error", () => {
   if (!mapaActivo || !mapaImg.getAttribute("src")) return;
-  const urls = construirUrlsDrive(mapaActivo.drive_id);
+  if (mapaIntentoImagen + 1 < ANCHOS_IMAGEN_MAPA.length) {
+    clearTimeout(mapaReintentoTimer);
+    mapaReintentoTimer = setTimeout(() => {
+      if (mapaActivo && mapaActivo.formato === "Imagen") cargarImagenMapa(mapaIntentoImagen + 1);
+    }, 1500 * (mapaIntentoImagen + 1));
+    return;
+  }
   mapaImgViewport.classList.add("hidden");
   mapaZoomControls.classList.add("hidden");
   mapaIframe.classList.remove("hidden");
-  mapaIframe.src = urls.preview;
-  mapaAviso.textContent = "No se pudo cargar como imagen; se muestra con el visor de Google Drive. Verifica que el archivo esté compartido con \"Cualquier persona con el enlace\".";
-  mapaAviso.classList.remove("hidden");
+  mapaIframe.src = construirUrlsDrive(mapaActivo.drive_id).preview;
+  mostrarAvisoMapa("No se pudo cargar como imagen; se muestra con el visor de Google Drive." +
+    (esAdmin ? " Verifica que el archivo esté compartido con \"Cualquier persona con el enlace\"." : ""));
 });
 
 // ---------- Zoom y arrastre para imágenes ----------
-const zoomMapa = { escala: 1, minEscala: 0.1, x: 0, y: 0 };
+const zoomMapa = { escala: 1, minEscala: 0.1, x: 0, y: 0, ajustado: true };
 const ZOOM_MAX = 8;
 
 function aplicarTransformMapa() {
@@ -2618,6 +2718,7 @@ function ajustarZoomMapa() {
   zoomMapa.minEscala = escala * 0.5;
   zoomMapa.x = (ancho - iw * escala) / 2;
   zoomMapa.y = (alto - ih * escala) / 2;
+  zoomMapa.ajustado = true;
   aplicarTransformMapa();
 }
 
@@ -2627,6 +2728,7 @@ function zoomMapaEn(factor, cx, cy) {
   zoomMapa.x = cx - (cx - zoomMapa.x) * ratio;
   zoomMapa.y = cy - (cy - zoomMapa.y) * ratio;
   zoomMapa.escala = nueva;
+  zoomMapa.ajustado = false;
   aplicarTransformMapa();
 }
 
@@ -2654,6 +2756,7 @@ mapaImgViewport.addEventListener("pointerdown", (e) => {
 
 mapaImgViewport.addEventListener("pointermove", (e) => {
   if (!arrastreMapa) return;
+  zoomMapa.ajustado = false;
   zoomMapa.x = arrastreMapa.x + (e.clientX - arrastreMapa.px);
   zoomMapa.y = arrastreMapa.y + (e.clientY - arrastreMapa.py);
   aplicarTransformMapa();
@@ -2672,22 +2775,48 @@ document.getElementById("btn-zoom-ajustar").addEventListener("click", ajustarZoo
 
 // Pantalla completa del área del visor
 btnMapaPantalla.addEventListener("click", () => {
+  const sinPantallaCompleta = () => alert("Este navegador no permite la pantalla completa. Puedes ocultar el catálogo para ampliar el mapa.");
   if (document.fullscreenElement) {
     document.exitFullscreen();
   } else if (mapaStage.requestFullscreen) {
-    mapaStage.requestFullscreen().catch(() => window.open(btnMapaAbrir.href, "_blank", "noopener"));
+    mapaStage.requestFullscreen().catch(sinPantallaCompleta);
   } else {
-    window.open(btnMapaAbrir.href, "_blank", "noopener");
+    sinPantallaCompleta();
   }
 });
 
 document.addEventListener("fullscreenchange", () => {
   btnMapaPantalla.textContent = document.fullscreenElement === mapaStage ? "Salir de pantalla completa" : "Pantalla completa";
-  if (mapaActivo && mapaActivo.formato === "Imagen") requestAnimationFrame(ajustarZoomMapa);
 });
 
-window.addEventListener("resize", () => {
-  if (pestanaMapasVisible() && mapaActivo && mapaActivo.formato === "Imagen") ajustarZoomMapa();
+// Al cambiar el tamaño del visor (ventana, catálogo, pantalla completa): si la lámina estaba
+// ajustada se vuelve a ajustar; si había zoom, se conserva el punto central que se revisaba.
+let tamanoVisorMapa = { ancho: 0, alto: 0 };
+new ResizeObserver(() => {
+  const ancho = mapaImgViewport.clientWidth;
+  const alto = mapaImgViewport.clientHeight;
+  if (!ancho || !alto) return;
+  const previo = tamanoVisorMapa;
+  tamanoVisorMapa = { ancho, alto };
+  if (!mapaActivo || mapaActivo.formato !== "Imagen" || !mapaImg.naturalWidth) return;
+  if (zoomMapa.ajustado || !previo.ancho) {
+    ajustarZoomMapa();
+  } else {
+    zoomMapa.x += (ancho - previo.ancho) / 2;
+    zoomMapa.y += (alto - previo.alto) / 2;
+    zoomMapa.minEscala = Math.min(ancho / mapaImg.naturalWidth, alto / mapaImg.naturalHeight) * 0.5;
+    aplicarTransformMapa();
+  }
+}).observe(mapaImgViewport);
+
+// Divisor: oculta o muestra el catálogo para ampliar el visor
+btnCatalogoMapas.addEventListener("click", () => {
+  const oculto = mapaLayout.classList.toggle("catalogo-oculto");
+  const etiqueta = oculto ? "Mostrar catálogo" : "Ocultar catálogo";
+  btnCatalogoMapas.textContent = oculto ? "»" : "«";
+  btnCatalogoMapas.title = etiqueta;
+  btnCatalogoMapas.setAttribute("aria-label", etiqueta);
+  btnCatalogoMapas.setAttribute("aria-expanded", String(!oculto));
 });
 
 // ---------- Modal Agregar / Editar ----------
@@ -2742,7 +2871,7 @@ btnNuevoMapa.addEventListener("click", () => {
   document.getElementById("btn-submit-mapa").textContent = "Guardar mapa";
   document.getElementById("mapa-fecha").value = formatearISO(new Date());
   document.getElementById("mapa-sector").value = filtroMapaSector.value || "Toda la Reserva";
-  document.getElementById("mapa-categoria").value = filtroMapaCategoria.value || "";
+  mapaCategoriaSelect.value = filtroMapaCategoria.value || "";
   actualizarAyudaEnlaceMapa();
   modalMapa.classList.remove("hidden");
   mapaEnlaceInput.focus();
@@ -2756,7 +2885,7 @@ btnEditarMapa.addEventListener("click", () => {
   mapaEnlaceInput.value = mapaActivo.enlace_original || construirUrlsDrive(mapaActivo.drive_id).ver;
   document.getElementById("mapa-titulo").value = mapaActivo.titulo || "";
   document.getElementById("mapa-descripcion").value = mapaActivo.descripcion || "";
-  document.getElementById("mapa-categoria").value = mapaActivo.categoria || "";
+  mapaCategoriaSelect.value = mapaActivo.categoria || "";
   document.getElementById("mapa-sector").value = mapaActivo.sector || "Toda la Reserva";
   document.getElementById("mapa-fecha").value = mapaActivo.fecha_mapa || "";
   document.getElementById("mapa-formato").value = mapaActivo.formato || "PDF";
@@ -2781,7 +2910,7 @@ formMapa.addEventListener("submit", async (e) => {
   const datos = {
     titulo: document.getElementById("mapa-titulo").value.trim(),
     descripcion: document.getElementById("mapa-descripcion").value.trim(),
-    categoria: document.getElementById("mapa-categoria").value.trim() || "Cartografía base",
+    categoria: mapaCategoriaSelect.value,
     sector: document.getElementById("mapa-sector").value,
     fecha_mapa: document.getElementById("mapa-fecha").value,
     formato: document.getElementById("mapa-formato").value,
@@ -2808,6 +2937,139 @@ formMapa.addEventListener("submit", async (e) => {
   mapaActivo = data;
   cerrarModalMapa();
   await cargarMapas(); // vuelve a montar la vista con el enlace actualizado
+});
+
+// ---------- Categorías administrables ----------
+function cerrarModalCategoriasMapa() {
+  modalCategoriasMapa.classList.add("hidden");
+}
+["btn-cerrar-categorias-mapa", "btn-ok-categorias-mapa"].forEach(id =>
+  document.getElementById(id).addEventListener("click", cerrarModalCategoriasMapa)
+);
+modalCategoriasMapa.addEventListener("click", (e) => {
+  if (e.target === modalCategoriasMapa) cerrarModalCategoriasMapa();
+});
+
+document.getElementById("btn-categorias-mapa").addEventListener("click", () => {
+  if (!esAdmin) return;
+  if (!categoriasMapaCache) {
+    alert("Falta crear la tabla de categorías en Supabase. Ejecuta el archivo supabase/mapas_categorias.sql en el SQL Editor y recarga el portal.");
+    return;
+  }
+  document.getElementById("form-categoria-mapa").reset();
+  renderizarCategoriasMapa();
+  modalCategoriasMapa.classList.remove("hidden");
+});
+
+function existeCategoriaMapa(nombre, idPropio = null) {
+  return categoriasMapaCache.some(c => c.id !== idPropio && c.nombre.toLowerCase() === nombre.toLowerCase());
+}
+
+// Ejecuta el cambio, recarga y conserva la selección del formulario y del filtro (también si cambió de nombre).
+async function guardarCambioCategoria(consulta, anterior = "", nuevo = "") {
+  const { error } = await consulta;
+  if (error) {
+    alert("No se pudo guardar el cambio: " + error.message);
+    return false;
+  }
+  const elegidas = [filtroMapaCategoria, mapaCategoriaSelect]
+    .map(select => [select, select.value === anterior ? nuevo : select.value]);
+  await cargarMapas();
+  elegidas.forEach(([select, valor]) => {
+    select.value = valor;
+    if (select.selectedIndex < 0) select.value = "";
+  });
+  renderizarListaMapas();
+  renderizarCategoriasMapa();
+  return true;
+}
+
+function renderizarCategoriasMapa() {
+  const lista = document.getElementById("lista-categorias-mapa");
+  lista.innerHTML = "";
+  nombresCategoriasMapa().forEach(nombre => {
+    const categoria = categoriasMapaCache.find(c => c.nombre === nombre);
+    const usos = contarMapasDeCategoria(nombre);
+    const li = document.createElement("li");
+    li.innerHTML = `
+      <input type="text" maxlength="60" value="${escaparHTML(nombre)}" aria-label="Nombre de la categoría">
+      <span class="conteo">${usos} ${usos === 1 ? "mapa" : "mapas"}</span>
+      <button type="button" class="btn-edit" data-accion="guardar">Guardar</button>
+      <button type="button" class="btn-delete" data-accion="eliminar">Eliminar</button>
+      <div class="mapa-categoria-mover hidden">
+        <span>Antes de eliminarla, mueve sus mapas a:</span>
+        <select aria-label="Categoría de destino">${nombresCategoriasMapa().filter(n => n !== nombre)
+          .map(n => `<option value="${escaparHTML(n)}">${escaparHTML(n)}</option>`).join("")}</select>
+        <button type="button" class="btn-delete" data-accion="mover">Mover y eliminar</button>
+      </div>`;
+    const input = li.querySelector("input");
+    const boton = (accion) => li.querySelector(`[data-accion="${accion}"]`);
+
+    boton("guardar").addEventListener("click", async (e) => {
+      const nuevo = input.value.replace(/\s+/g, " ").trim();
+      if (!nuevo || nuevo === nombre) {
+        input.value = nombre;
+        return;
+      }
+      if (existeCategoriaMapa(nuevo, categoria.id)) {
+        alert("Ya existe una categoría con ese nombre.");
+        return;
+      }
+      e.currentTarget.disabled = true;
+      const ok = await guardarCambioCategoria(
+        db.from("categorias_mapa").update({ nombre: nuevo }).eq("id", categoria.id), nombre, nuevo);
+      if (!ok) boton("guardar").disabled = false;
+    });
+
+    boton("eliminar").addEventListener("click", async () => {
+      if (usos > 0) {
+        if (categoriasMapaCache.length < 2) alert("Crea primero otra categoría para mover sus mapas.");
+        else li.querySelector(".mapa-categoria-mover").classList.toggle("hidden");
+        return;
+      }
+      if (!confirm(`¿Eliminar la categoría "${nombre}"?`)) return;
+      await guardarCambioCategoria(db.from("categorias_mapa").delete().eq("id", categoria.id), nombre, "");
+    });
+
+    boton("mover").addEventListener("click", async () => {
+      const destino = li.querySelector("select").value;
+      if (!confirm(`Se moverán ${usos} ${usos === 1 ? "mapa" : "mapas"} a "${destino}" y se eliminará la categoría "${nombre}". ¿Continuar?`)) return;
+      boton("mover").disabled = true;
+      const { error } = await db.from("mapas").update({ categoria: destino }).eq("categoria", nombre);
+      if (error) {
+        alert("No se pudieron mover los mapas: " + error.message);
+        boton("mover").disabled = false;
+        return;
+      }
+      const ok = await guardarCambioCategoria(
+        db.from("categorias_mapa").delete().eq("id", categoria.id), nombre, destino);
+      if (!ok) {
+        await cargarMapas(); // los mapas ya se movieron: refleja el estado real
+        renderizarCategoriasMapa();
+      }
+    });
+    lista.appendChild(li);
+  });
+}
+
+document.getElementById("form-categoria-mapa").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!esAdmin) return;
+  const campo = document.getElementById("categoria-mapa-nueva");
+  const nombre = campo.value.replace(/\s+/g, " ").trim();
+  if (!nombre) return;
+  if (existeCategoriaMapa(nombre)) {
+    alert("Ya existe una categoría con ese nombre.");
+    return;
+  }
+  const boton = e.currentTarget.querySelector("button");
+  boton.disabled = true;
+  const ok = await guardarCambioCategoria(db.from("categorias_mapa").insert([{ nombre }]));
+  boton.disabled = false;
+  if (ok) {
+    campo.value = "";
+    mapaCategoriaSelect.value = nombre; // queda elegida en el formulario del mapa
+  }
 });
 
 btnEliminarMapa.addEventListener("click", async () => {

@@ -544,7 +544,7 @@
         <div class="mapa-layout">
 
           <!-- COLUMNA IZQUIERDA (28%): Catálogo y filtros -->
-          <aside class="panel-card mapa-list-panel">
+          <aside id="mapa-catalogo" class="panel-card mapa-list-panel">
             <div class="agenda-header">
               <div>
                 <h2>Catálogo de Mapas</h2>
@@ -562,6 +562,7 @@
               </select>
             </div>
 
+            <div class="mapa-filtros-linea">
             <select id="filtro-mapa-sector" class="filter-select mapa-filter-select" title="Filtrar por sector o zona">
               <option value="">Todos los sectores / zonas</option>
               <option value="Toda la Reserva">Toda la Reserva (RNTAM)</option>
@@ -583,6 +584,7 @@
               <button class="chip-filter" data-formato="PDF">PDF</button>
               <button class="chip-filter" data-formato="Imagen">Imagen</button>
             </div>
+            </div>
 
             <input
               type="text"
@@ -596,6 +598,7 @@
 
           <!-- COLUMNA DERECHA (72%): Visor ampliado -->
           <div class="panel-card mapa-viewer-panel">
+            <button type="button" id="btn-catalogo-mapas" class="mapa-divisor" title="Ocultar catálogo" aria-label="Ocultar catálogo" aria-controls="mapa-catalogo" aria-expanded="true">&laquo;</button>
             <div class="mapa-viewer-header">
               <div>
                 <h2 id="mapa-visor-titulo">Selecciona un mapa</h2>
@@ -636,7 +639,7 @@
                 <button type="button" id="btn-zoom-menos" class="btn-secondary" title="Alejar">&minus;</button>
                 <span id="mapa-zoom-nivel" class="mapa-zoom-nivel">100%</span>
                 <button type="button" id="btn-zoom-mas" class="btn-secondary" title="Acercar">+</button>
-                <button type="button" id="btn-zoom-ajustar" class="btn-secondary" title="Ajustar a la pantalla">Ajustar</button>
+                <button type="button" id="btn-zoom-ajustar" class="btn-secondary" title="Ver la lámina completa sin deformarla">Ajustar a vista</button>
               </div>
 
               <div id="mapa-aviso" class="mapa-aviso hidden"></div>
@@ -1204,15 +1207,17 @@
         </div>
 
         <div>
-          <label class="field-label">Descripción (opcional)</label>
-          <input type="text" id="mapa-descripcion" placeholder="Contenido, escala, sistema de referencia...">
+          <label class="field-label" for="mapa-descripcion">Observaciones (opcional)</label>
+          <textarea id="mapa-descripcion" rows="2" placeholder="Notas para la franja inferior del visor: contenido, escala, hallazgos..."></textarea>
         </div>
 
         <div class="form-row-2">
           <div>
-            <label class="field-label">Categoría</label>
-            <input type="text" id="mapa-categoria" list="datalist-categorias-mapa" placeholder="Elige o escribe una nueva" required>
-            <datalist id="datalist-categorias-mapa"></datalist>
+            <div class="mapa-categoria-etiqueta">
+              <label class="field-label" for="mapa-categoria">Categoría</label>
+              <button type="button" id="btn-categorias-mapa" class="mapa-notas-accion" title="Agregar, corregir o eliminar categorías">Administrar</button>
+            </div>
+            <select id="mapa-categoria" required></select>
           </div>
           <div>
             <label class="field-label">Sector / Zona</label>
@@ -1516,6 +1521,25 @@
       <ul id="galeria-lista" class="inicio-galeria-lista"></ul>
       <div class="modal-actions">
         <button type="button" id="btn-ok-galeria" class="btn-secondary">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VENTANA: CATEGORÍAS DE MAPAS (SOLO ADMIN) -->
+  <div id="modal-categorias-mapa" class="modal-backdrop hidden">
+    <div class="modal-card modal-evento-card">
+      <div class="modal-header">
+        <h3>Categorías de mapas</h3>
+        <button id="btn-cerrar-categorias-mapa" class="modal-close" type="button" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-categoria-mapa" class="mapa-categoria-campo">
+        <input type="text" id="categoria-mapa-nueva" maxlength="60" placeholder="Nueva categoría" aria-label="Nueva categoría" required>
+        <button type="submit" class="btn-primary btn-sm">Agregar</button>
+      </form>
+      <small class="mapa-embed-ayuda">Al corregir un nombre se actualizan también los mapas que lo usan.</small>
+      <ul id="lista-categorias-mapa" class="mapa-categorias-lista"></ul>
+      <div class="modal-actions">
+        <button type="button" id="btn-ok-categorias-mapa" class="btn-secondary">Cerrar</button>
       </div>
     </div>
   </div>
