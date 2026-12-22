@@ -266,6 +266,7 @@ botones.forEach(boton => {
     }
 
     if (tabId === "dron360") {
+      inicializarMapaDron();
       cargarIframeDronPendiente();
     }
 
@@ -786,18 +787,33 @@ const CAPAS_LIMITES = [
   }
 ];
 
-async function cargarCapasLimites(controlCapas) {
+// Los límites se descargan una sola vez y se comparten entre los mapas del portal
+const datosLimites = {};
+function obtenerDatosLimite(archivo) {
+  datosLimites[archivo] ??= fetch(archivo)
+    .then(resp => {
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return resp.json();
+    })
+    .catch(err => {
+      delete datosLimites[archivo]; // permite reintentar
+      throw err;
+    });
+  return datosLimites[archivo];
+}
+
+async function cargarCapasLimites(mapa, controlCapas, conPopup) {
   for (const capa of CAPAS_LIMITES) {
     try {
-      const resp = await fetch(capa.archivo);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const datos = await resp.json();
+      const datos = await obtenerDatosLimite(capa.archivo);
       const capaGeo = L.geoJSON(datos, {
         style: () => capa.estilo,
-        onEachFeature: (feature, layer) => layer.bindPopup(capa.popup(feature.properties || {}))
+        interactive: conPopup,
+        onEachFeature: (feature, layer) => {
+          if (conPopup) layer.bindPopup(capa.popup(feature.properties || {}));
+        }
       });
-      if (!mapaRntam) return; // se cerró sesión mientras cargaba
-      capaGeo.addTo(mapaRntam);
+      capaGeo.addTo(mapa);
       controlCapas.addOverlay(capaGeo, capa.nombre);
     } catch (err) {
       console.error(`No se pudo cargar la capa ${capa.nombre}:`, err.message);
@@ -805,9 +821,9 @@ async function cargarCapasLimites(controlCapas) {
   }
 }
 
-function inicializarMapaSiNoExiste() {
-  if (mapaRntam) return;
-  mapaRntam = L.map("mapa-rntam").setView([-12.78, -69.45], 9);
+// Mapa base común (Personal y Dron 360°): satélite, calles y límites oficiales
+function crearMapaBase(idContenedor, { conPopup = true } = {}) {
+  const mapa = L.map(idContenedor).setView([-12.78, -69.45], 9);
 
   // Capa base por defecto: satélite (Esri World Imagery, sin API key)
   const capaSatelite = L.tileLayer(
@@ -816,7 +832,7 @@ function inicializarMapaSiNoExiste() {
       maxZoom: 19,
       attribution: "Imágenes &copy; Esri, Maxar, Earthstar Geographics | RNTAM"
     }
-  ).addTo(mapaRntam);
+  ).addTo(mapa);
 
   // Alternativa: calles (OpenStreetMap). La clase permite oscurecerla en modo oscuro.
   const capaCalles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -829,8 +845,14 @@ function inicializarMapaSiNoExiste() {
     { "Satélite": capaSatelite, "Calles": capaCalles },
     null,
     { position: "topright" }
-  ).addTo(mapaRntam);
-  cargarCapasLimites(controlCapas);
+  ).addTo(mapa);
+  cargarCapasLimites(mapa, controlCapas, conPopup);
+  return mapa;
+}
+
+function inicializarMapaSiNoExiste() {
+  if (mapaRntam) return;
+  mapaRntam = crearMapaBase("mapa-rntam");
 
   marcadoresMapa = PUNTOS_MAPA.map(punto => {
     const marker = L.marker(punto.coords, {
@@ -1921,6 +1943,15 @@ const dronEmbedAyuda = document.getElementById("dron-embed-ayuda");
 let dronCache = [];
 let dronActivo = null;
 let dronFiltroPrivacidad = "todos";
+let mapaDron = null;
+let puntosDron = [];              // [{ coords, exacto, vuelos, marker }]
+let clavePuntosDron = "";         // evita reencuadrar si los puntos no cambiaron
+let encuadreDronPendiente = false;
+let mapaSelectorDron = null;
+let marcadorSelectorDron = null;
+const filtroDronAnio = document.getElementById("filtro-dron-anio");
+const dronCoordenadasInput = document.getElementById("dron-coordenadas");
+const dronCoordenadasAyuda = document.getElementById("dron-coordenadas-ayuda");
 let dronUrlPendiente = null; // URL a cargar cuando la pestaña sea visible
 
 function escaparHTML(texto) {
@@ -2021,6 +2052,12 @@ async function cargarDron360() {
     dronCache = data || [];
   }
 
+  const anioPrevio = filtroDronAnio.value;
+  const anios = [...new Set(dronCache.map(d => (d.fecha_vuelo || "").slice(0, 4)).filter(Boolean))].sort().reverse();
+  filtroDronAnio.innerHTML = `<option value="">Todos los años</option>` +
+    anios.map(a => `<option value="${escaparHTML(a)}">${escaparHTML(a)}</option>`).join("");
+  if (anios.includes(anioPrevio)) filtroDronAnio.value = anioPrevio;
+
   renderizarListaDron();
 
   if (dronCache.length > 0) {
@@ -2070,7 +2107,10 @@ function seleccionarVistaDron(item) {
     `<span><strong>Vuelo:</strong> ${formatearFechaPeru(item.fecha_vuelo)}</span>`
   ];
   if (item.altura_m) {
-    meta.push(`<span><strong>Altura:</strong> ${escaparHTML(item.altura_m)}</span>`);
+    meta.push(`<span><strong>Altura:</strong> ${escaparHTML(formatearAlturaDron(item.altura_m))}</span>`);
+  }
+  if (tieneUbicacionDron(item)) {
+    meta.push(`<span><strong>Lugar:</strong> ${textoCoordenadas(item.latitud, item.longitud)}</span>`);
   }
   document.getElementById("dron-visor-meta").innerHTML = meta.join("");
 
@@ -2110,11 +2150,149 @@ function seleccionarVistaDron(item) {
   document.querySelectorAll(".dron-item").forEach(el => {
     el.classList.toggle("selected", Number(el.dataset.id) === item.id);
   });
+  resaltarPuntoDron();
 }
+
+// "300" y "250 m" se muestran igual; otros textos se respetan
+function formatearAlturaDron(altura) {
+  const texto = String(altura ?? "").trim();
+  const numero = texto.match(/^(\d+(?:[.,]\d+)?)\s*(?:m|mts?|metros)?\.?$/i);
+  return numero ? `${numero[1]} m` : texto;
+}
+
+// ---------- Mapa de vuelos ----------
+function tieneUbicacionDron(item) {
+  return Number.isFinite(item.latitud) && Number.isFinite(item.longitud);
+}
+
+function textoCoordenadas(lat, lng) {
+  return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+}
+
+// Punto exacto del vuelo o, si falta, la ubicación de su puesto
+function ubicacionDron(item) {
+  if (tieneUbicacionDron(item)) return { coords: [item.latitud, item.longitud], exacto: true };
+  const puesto = PUNTOS_MAPA.find(p => p.valor.toLowerCase() === (item.sector || "").toLowerCase());
+  return puesto ? { coords: puesto.coords, exacto: false } : null;
+}
+
+function iconoPuntoDron(punto) {
+  const activo = !!dronActivo && punto.vuelos.some(v => v.id === dronActivo.id);
+  const clases = ["dron-pin"];
+  if (punto.vuelos.every(v => v.privacidad === "Interna")) clases.push("interna");
+  if (!punto.exacto) clases.push("aprox");
+  if (activo) clases.push("activo");
+  return L.divIcon({
+    className: "",
+    html: `<div class="${clases.join(" ")}">${punto.vuelos.length > 1 ? punto.vuelos.length : ""}</div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11]
+  });
+}
+
+// Varios vuelos en el mismo punto: se elige cuál abrir
+function popupVuelosDron(punto) {
+  const caja = document.createElement("div");
+  caja.className = "dron-popup";
+  punto.vuelos.forEach(vuelo => {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.textContent = `${formatearFechaPeru(vuelo.fecha_vuelo)} · ${vuelo.titulo}`;
+    boton.addEventListener("click", () => {
+      mapaDron.closePopup();
+      abrirVueloDesdeMapa(vuelo);
+    });
+    caja.appendChild(boton);
+  });
+  return caja;
+}
+
+function abrirVueloDesdeMapa(vuelo) {
+  seleccionarVistaDron(vuelo);
+  document.querySelector(`.dron-item[data-id="${vuelo.id}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+function encuadrarPuntosDron() {
+  if (!mapaDron || puntosDron.length === 0) return;
+  if (!mapaDron.getContainer().clientWidth) {
+    encuadreDronPendiente = true;
+    return;
+  }
+  encuadreDronPendiente = false;
+  mapaDron.fitBounds(L.latLngBounds(puntosDron.map(p => p.coords)), { padding: [28, 28], maxZoom: 13, animate: false });
+}
+
+function renderizarPuntosDron(vuelos) {
+  if (!mapaDron) return;
+  puntosDron.forEach(p => p.marker.remove());
+
+  const grupos = new Map();
+  vuelos.forEach(vuelo => {
+    const lugar = ubicacionDron(vuelo);
+    if (!lugar) return;
+    const clave = `${lugar.exacto}|${lugar.coords.map(n => n.toFixed(5)).join()}`;
+    if (!grupos.has(clave)) grupos.set(clave, { ...lugar, vuelos: [] });
+    grupos.get(clave).vuelos.push(vuelo);
+  });
+
+  puntosDron = [...grupos.values()];
+  puntosDron.forEach(punto => {
+    punto.marker = L.marker(punto.coords, { icon: iconoPuntoDron(punto) }).addTo(mapaDron);
+    const primero = punto.vuelos[0];
+    const nombre = punto.vuelos.length > 1 ? `${punto.vuelos.length} vuelos` : primero.titulo;
+    punto.marker.bindTooltip(
+      `${escaparHTML(nombre)}<br><small>${escaparHTML(formatearNombreUbicacion(primero.sector))}${punto.exacto ? "" : " · ubicación aproximada"}</small>`,
+      { direction: "top", offset: [0, -10] }
+    );
+    if (punto.vuelos.length > 1) {
+      punto.marker.bindPopup(() => popupVuelosDron(punto));
+    } else {
+      punto.marker.on("click", () => abrirVueloDesdeMapa(primero));
+    }
+  });
+
+  const clave = [...grupos.keys()].sort().join(";");
+  if (clave !== clavePuntosDron) {
+    clavePuntosDron = clave;
+    encuadrarPuntosDron();
+  }
+}
+
+function resaltarPuntoDron() {
+  if (!mapaDron || !dronActivo) return;
+  puntosDron.forEach(punto => {
+    const activo = punto.vuelos.some(v => v.id === dronActivo.id);
+    punto.marker.setIcon(iconoPuntoDron(punto));
+    punto.marker.setZIndexOffset(activo ? 1000 : 0);
+    if (activo && mapaDron.getContainer().clientWidth && !mapaDron.getBounds().contains(punto.coords)) {
+      mapaDron.panTo(punto.coords);
+    }
+  });
+}
+
+// Se crea al abrir la pestaña: Leaflet necesita un contenedor visible
+function inicializarMapaDron() {
+  if (mapaDron) return;
+  mapaDron = crearMapaBase("dron-mapa");
+  new ResizeObserver(() => {
+    if (!mapaDron.getContainer().clientWidth) return;
+    mapaDron.invalidateSize();
+    if (encuadreDronPendiente) encuadrarPuntosDron();
+  }).observe(mapaDron.getContainer());
+  renderizarListaDron();
+}
+
+document.getElementById("btn-dron-mapa").addEventListener("click", (e) => {
+  const oculto = document.getElementById("dron-mapa").classList.toggle("hidden");
+  document.querySelector(".dron-mapa-leyenda").classList.toggle("hidden", oculto);
+  e.currentTarget.textContent = oculto ? "Mostrar mapa" : "Ocultar mapa";
+  e.currentTarget.setAttribute("aria-expanded", String(!oculto));
+});
 
 function renderizarListaDron() {
   const contenedor = document.getElementById("dron-lista");
   const sectorFiltro = filtroDronSector.value.toLowerCase();
+  const anio = filtroDronAnio.value;
   const texto = buscadorDron.value.toLowerCase().trim();
 
   const filtrados = dronCache.filter(item => {
@@ -2124,8 +2302,10 @@ function renderizarListaDron() {
       (item.titulo || "").toLowerCase().includes(texto) ||
       (item.notas || "").toLowerCase().includes(texto) ||
       (item.plataforma || "").toLowerCase().includes(texto);
-    return coincideSector && coincidePriv && coincideTexto;
+    const coincideAnio = !anio || (item.fecha_vuelo || "").startsWith(anio);
+    return coincideSector && coincidePriv && coincideAnio && coincideTexto;
   });
+  renderizarPuntosDron(filtrados);
 
   document.getElementById("dron-contador").textContent =
     `${filtrados.length} ${filtrados.length === 1 ? "captura registrada" : "capturas registradas"}`;
@@ -2168,6 +2348,7 @@ function renderizarListaDron() {
 }
 
 filtroDronSector.addEventListener("change", renderizarListaDron);
+filtroDronAnio.addEventListener("change", renderizarListaDron);
 buscadorDron.addEventListener("input", renderizarListaDron);
 
 document.getElementById("filtro-dron-privacidad").addEventListener("click", (e) => {
@@ -2176,6 +2357,98 @@ document.getElementById("filtro-dron-privacidad").addEventListener("click", (e) 
   e.target.classList.add("active");
   dronFiltroPrivacidad = e.target.dataset.priv;
   renderizarListaDron();
+});
+
+// Quita de una vez sector, año, privacidad y texto buscado
+document.getElementById("btn-limpiar-filtros-dron").addEventListener("click", () => {
+  [filtroDronSector, filtroDronAnio, buscadorDron].forEach(campo => { campo.value = ""; });
+  dronFiltroPrivacidad = "todos";
+  document.querySelectorAll("#filtro-dron-privacidad .chip-filter")
+    .forEach(b => b.classList.toggle("active", b.dataset.priv === "todos"));
+  renderizarListaDron();
+});
+
+// Divisor: oculta o muestra el panel izquierdo para ampliar el visor (Mapas y Dron 360°)
+function conectarDivisor(boton, layout, nombre) {
+  boton.addEventListener("click", () => {
+    const oculto = layout.classList.toggle("catalogo-oculto");
+    const etiqueta = `${oculto ? "Mostrar" : "Ocultar"} ${nombre}`;
+    boton.textContent = oculto ? "»" : "«";
+    boton.title = etiqueta;
+    boton.setAttribute("aria-label", etiqueta);
+    boton.setAttribute("aria-expanded", String(!oculto));
+  });
+}
+conectarDivisor(document.getElementById("btn-panel-dron"), document.querySelector("#dron360 .dron-layout"), "lista de vuelos");
+
+// ---------- Lugar del vuelo en el formulario ----------
+// Zona de trabajo: detecta latitud y longitud invertidas o sin el signo menos
+const ZONA_VUELOS = { latMin: -14.5, latMax: -11, lngMin: -72, lngMax: -68 };
+
+// Devuelve { lat, lng }, null si está vacío, o undefined si no es válido
+function leerCoordenadasDron() {
+  const texto = dronCoordenadasInput.value.trim();
+  if (!texto) return null;
+  const partes = texto.match(/^\(?\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*\)?$/);
+  if (!partes) return undefined;
+  const lat = Number(partes[1]);
+  const lng = Number(partes[2]);
+  const z = ZONA_VUELOS;
+  return lat >= z.latMin && lat <= z.latMax && lng >= z.lngMin && lng <= z.lngMax ? { lat, lng } : undefined;
+}
+
+function actualizarUbicacionFormulario({ centrar = true } = {}) {
+  const punto = leerCoordenadasDron();
+  dronCoordenadasAyuda.classList.toggle("error", punto === undefined);
+  dronCoordenadasAyuda.classList.toggle("ok", !!punto);
+  dronCoordenadasAyuda.textContent = punto === undefined
+    ? "Revisa las coordenadas: primero latitud y luego longitud, con signo menos y punto decimal."
+    : punto ? "Punto marcado. Puedes arrastrarlo para ajustarlo."
+      : "Haz clic en el mapa o pega las coordenadas. Sin punto se usará la ubicación del puesto.";
+  document.getElementById("btn-quitar-ubicacion-dron").classList.toggle("hidden", !dronCoordenadasInput.value.trim());
+  if (!mapaSelectorDron) return;
+
+  if (!punto) {
+    marcadorSelectorDron.remove();
+    return;
+  }
+  marcadorSelectorDron.setLatLng(punto).addTo(mapaSelectorDron);
+  if (centrar) mapaSelectorDron.setView(punto, Math.max(mapaSelectorDron.getZoom(), 13), { animate: false });
+}
+
+function fijarUbicacionFormulario({ lat, lng }) {
+  dronCoordenadasInput.value = textoCoordenadas(lat, lng);
+  actualizarUbicacionFormulario({ centrar: false });
+}
+
+function centrarSelectorEnSector() {
+  if (!mapaSelectorDron || leerCoordenadasDron()) return;
+  const sector = document.getElementById("dron-sector").value;
+  const puesto = PUNTOS_MAPA.find(p => p.valor === sector);
+  mapaSelectorDron.setView(puesto ? puesto.coords : [-12.78, -69.45], puesto ? 13 : 8, { animate: false });
+}
+
+function prepararSelectorDron() {
+  if (!mapaSelectorDron) {
+    mapaSelectorDron = crearMapaBase("dron-mapa-selector", { conPopup: false });
+    marcadorSelectorDron = L.marker([0, 0], {
+      draggable: true,
+      icon: L.divIcon({ className: "", html: `<div class="dron-pin activo"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] })
+    });
+    marcadorSelectorDron.on("dragend", () => fijarUbicacionFormulario(marcadorSelectorDron.getLatLng()));
+    mapaSelectorDron.on("click", (e) => fijarUbicacionFormulario(e.latlng));
+  }
+  mapaSelectorDron.invalidateSize();
+  centrarSelectorEnSector();
+  actualizarUbicacionFormulario();
+}
+
+dronCoordenadasInput.addEventListener("input", () => actualizarUbicacionFormulario());
+document.getElementById("dron-sector").addEventListener("change", centrarSelectorEnSector);
+document.getElementById("btn-quitar-ubicacion-dron").addEventListener("click", () => {
+  dronCoordenadasInput.value = "";
+  actualizarUbicacionFormulario();
+  centrarSelectorEnSector();
 });
 
 // Modal Agregar / Editar Dron 360°
@@ -2201,8 +2474,9 @@ btnNuevoDron.addEventListener("click", () => {
   document.getElementById("modal-dron-titulo").textContent = "Agregar Vista Dron 360°";
   document.getElementById("btn-submit-dron").textContent = "Guardar vista 360°";
   document.getElementById("dron-fecha").value = formatearISO(new Date());
-  document.getElementById("dron-sector").value = filtroDronSector.value || "Sede Central";
+  document.getElementById("dron-sector").value = filtroDronSector.value;
   modalDron.classList.remove("hidden");
+  prepararSelectorDron();
   document.getElementById("dron-titulo").focus();
 });
 
@@ -2213,14 +2487,16 @@ btnEditarDron.addEventListener("click", () => {
   document.getElementById("modal-dron-titulo").textContent = "Editar Vista Dron 360°";
   document.getElementById("btn-submit-dron").textContent = "Actualizar vista 360°";
   document.getElementById("dron-titulo").value = dronActivo.titulo || "";
-  document.getElementById("dron-sector").value = dronActivo.sector || "Sede Central";
+  document.getElementById("dron-sector").value = dronActivo.sector || "";
   document.getElementById("dron-fecha").value = dronActivo.fecha_vuelo || "";
   dronEmbedInput.value = dronActivo.embed_url || "";
   document.getElementById("dron-plataforma").value = dronActivo.plataforma || "Kuula";
   document.getElementById("dron-privacidad").value = dronActivo.privacidad || "Pública";
   document.getElementById("dron-altura").value = dronActivo.altura_m || "";
   document.getElementById("dron-notas").value = dronActivo.notas || "";
+  dronCoordenadasInput.value = tieneUbicacionDron(dronActivo) ? textoCoordenadas(dronActivo.latitud, dronActivo.longitud) : "";
   modalDron.classList.remove("hidden");
+  prepararSelectorDron();
 });
 
 formDron.addEventListener("submit", async (e) => {
@@ -2231,6 +2507,12 @@ formDron.addEventListener("submit", async (e) => {
   if (!analisis) {
     alert("Ingresa un enlace válido (https://...) o el código <iframe> completo de Kuula o Momento360.");
     dronEmbedInput.focus();
+    return;
+  }
+  const lugar = leerCoordenadasDron();
+  if (lugar === undefined) {
+    alert("Las coordenadas del vuelo no son válidas. Corrígelas o pulsa \"Quitar punto\".");
+    dronCoordenadasInput.focus();
     return;
   }
 
@@ -2244,7 +2526,9 @@ formDron.addEventListener("submit", async (e) => {
     plataforma: document.getElementById("dron-plataforma").value,
     privacidad: document.getElementById("dron-privacidad").value,
     altura_m: document.getElementById("dron-altura").value.trim(),
-    notas: document.getElementById("dron-notas").value.trim()
+    notas: document.getElementById("dron-notas").value.trim(),
+    latitud: lugar ? lugar.lat : null,
+    longitud: lugar ? lugar.lng : null
   };
 
   btnSubmit.disabled = true;
@@ -2818,15 +3102,7 @@ new ResizeObserver(() => {
   }
 }).observe(mapaImgViewport);
 
-// Divisor: oculta o muestra el catálogo para ampliar el visor
-btnCatalogoMapas.addEventListener("click", () => {
-  const oculto = mapaLayout.classList.toggle("catalogo-oculto");
-  const etiqueta = oculto ? "Mostrar catálogo" : "Ocultar catálogo";
-  btnCatalogoMapas.textContent = oculto ? "»" : "«";
-  btnCatalogoMapas.title = etiqueta;
-  btnCatalogoMapas.setAttribute("aria-label", etiqueta);
-  btnCatalogoMapas.setAttribute("aria-expanded", String(!oculto));
-});
+conectarDivisor(btnCatalogoMapas, mapaLayout, "catálogo");
 
 // ---------- Modal Agregar / Editar ----------
 function cerrarModalMapa() {

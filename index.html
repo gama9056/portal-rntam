@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300..700&display=swap">
 
-  <link rel="stylesheet" href="styles.css?v=5dfbe95c">
+  <link rel="stylesheet" href="styles.css?v=4a7b3b6e">
 
   <!-- Supabase JS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -459,8 +459,8 @@
       <section id="dron360" class="tab-content">
         <div class="dron-layout">
 
-          <!-- COLUMNA IZQUIERDA (28%): Lista de vuelos y filtros -->
-          <aside class="panel-card dron-list-panel">
+          <!-- COLUMNA IZQUIERDA (28%): Mapa de vuelos, filtros y lista -->
+          <aside id="dron-panel-lista" class="panel-card dron-list-panel">
             <div class="agenda-header">
               <div>
                 <h2>Vistas Dron 360°</h2>
@@ -469,6 +469,16 @@
               <button id="btn-nuevo-dron" class="btn-primary btn-sm hidden">+ Agregar 360°</button>
             </div>
 
+            <div id="dron-mapa" class="dron-mapa"></div>
+            <div class="dron-mapa-pie">
+              <span class="dron-mapa-leyenda">
+                <span><i class="dron-punto"></i>Punto exacto</span>
+                <span><i class="dron-punto aprox"></i>Aproximado (puesto)</span>
+              </span>
+              <button type="button" id="btn-dron-mapa" class="mapa-notas-accion" aria-controls="dron-mapa" aria-expanded="true">Ocultar mapa</button>
+            </div>
+
+            <div class="mapa-filters-row">
             <select id="filtro-dron-sector" class="filter-select dron-filter-select" title="Filtrar por Puesto o Sede">
               <option value="">Todos los sectores / PVC</option>
               <option value="Sede Central">Sede Administrativa RNTAM</option>
@@ -483,25 +493,33 @@
               <option value="Azul">PVC Azul</option>
               <option value="Otorongo">PVC Otorongo</option>
             </select>
+            <select id="filtro-dron-anio" class="filter-select dron-filter-select" title="Filtrar por año de vuelo">
+              <option value="">Todos los años</option>
+            </select>
+            </div>
 
             <div class="agenda-filters" id="filtro-dron-privacidad">
               <button class="chip-filter active" data-priv="todos">Todos</button>
-              <button class="chip-filter" data-priv="Pública">Pública (Kuula)</button>
-              <button class="chip-filter" data-priv="Interna">Interna (Momento360)</button>
+              <button class="chip-filter" data-priv="Pública">Pública</button>
+              <button class="chip-filter" data-priv="Interna">Interna</button>
             </div>
 
-            <input
-              type="text"
-              id="buscador-dron"
-              class="search-compact"
-              placeholder="Buscar por título, notas o plataforma..."
-            >
+            <div class="personal-search-row mapa-busqueda-fila">
+              <input
+                type="text"
+                id="buscador-dron"
+                class="search-compact"
+                placeholder="Buscar por título, notas o plataforma..."
+              >
+              <button id="btn-limpiar-filtros-dron" class="btn-secondary" type="button" title="Quitar todos los filtros">Limpiar</button>
+            </div>
 
             <div id="dron-lista" class="dron-list"></div>
           </aside>
 
           <!-- COLUMNA DERECHA (72%): Visor interactivo 360° -->
           <div class="panel-card dron-viewer-panel">
+            <button type="button" id="btn-panel-dron" class="mapa-divisor" title="Ocultar lista de vuelos" aria-label="Ocultar lista de vuelos" aria-controls="dron-panel-lista" aria-expanded="true">&laquo;</button>
             <div class="dron-viewer-header">
               <div>
                 <h2 id="dron-visor-titulo">Selecciona una vista 360°</h2>
@@ -519,7 +537,7 @@
             <div id="dron-stage" class="dron-stage">
               <div id="dron-empty-state" class="dron-empty-state">
                 <strong>Visor Panorámico RNTAM</strong>
-                <p>Compatible con enlaces de <b>Kuula</b> (vistas públicas) y <b>Momento360</b> (vuelos internos).</p>
+                <p>Compatible con enlaces de <b>Kuula</b> y <b>Momento360</b>.</p>
               </div>
               <iframe
                 id="dron-iframe"
@@ -1122,6 +1140,7 @@
           <div>
             <label class="field-label">Sector / PVC</label>
             <select id="dron-sector" required>
+              <option value="">Elige el sector</option>
               <option value="Sede Central">Sede Administrativa RNTAM</option>
               <option value="Base Temporal Fátima">Base Temporal Fátima</option>
               <option value="Huisene">PVC Huisene</option>
@@ -1167,13 +1186,23 @@
 
         <div class="form-row-2">
           <div>
-            <label class="field-label">Altura aprox. (opcional)</label>
-            <input type="text" id="dron-altura" placeholder="Ej. 120 m">
+            <label class="field-label">Altura aprox. en metros (opcional)</label>
+            <input type="text" id="dron-altura" placeholder="Ej. 120">
           </div>
           <div>
             <label class="field-label">Notas / Observaciones (opcional)</label>
             <input type="text" id="dron-notas" placeholder="Clima, sector cubierto, referencias...">
           </div>
+        </div>
+
+        <div>
+          <div class="mapa-categoria-etiqueta">
+            <label class="field-label" for="dron-coordenadas">Lugar del vuelo: latitud, longitud (opcional)</label>
+            <button type="button" id="btn-quitar-ubicacion-dron" class="mapa-notas-accion">Quitar punto</button>
+          </div>
+          <input type="text" id="dron-coordenadas" autocomplete="off" placeholder="Ej. -12.930048, -69.666234">
+          <small id="dron-coordenadas-ayuda" class="dron-embed-ayuda"></small>
+          <div id="dron-mapa-selector" class="dron-mapa-selector"></div>
         </div>
 
         <div class="modal-actions">
@@ -1572,6 +1601,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=07aaf15a"></script>
+  <script src="app.js?v=520ac72b"></script>
 </body>
 </html>

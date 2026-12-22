@@ -3106,7 +3106,8 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 /* =========================================================================
    MAPAS: divisor colapsable, filtros compactos, observaciones y categorías
    ========================================================================= */
-#mapas .mapa-viewer-panel { position: relative; min-width: 0; }
+#mapas .mapa-viewer-panel,
+#dron360 .dron-viewer-panel { position: relative; min-width: 0; }
 
 .mapa-divisor {
   position: absolute;
@@ -3131,9 +3132,10 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 .mapa-divisor:focus-visible { opacity: 1; }
 
 @media (min-width: 1025px) {
-  .mapa-layout.catalogo-oculto { grid-template-columns: minmax(0, 1fr); }
-  .mapa-layout.catalogo-oculto .mapa-list-panel { display: none; }
-  .mapa-layout.catalogo-oculto .mapa-divisor { left: 0; transform: translate(0, -50%); width: 1.15rem; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+  .catalogo-oculto { grid-template-columns: minmax(0, 1fr); }
+  .catalogo-oculto .mapa-list-panel,
+  .catalogo-oculto .dron-list-panel { display: none; }
+  .catalogo-oculto .mapa-divisor { left: 0; transform: translate(0, -50%); width: 1.15rem; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 }
 @media (max-width: 1024px) {
   .mapa-divisor { display: none; }
@@ -3212,3 +3214,79 @@ html.dark .leaflet-control-layers-toggle { filter: invert(1) brightness(1.4); }
 
 .mapa-busqueda-fila { margin-bottom: 0.65rem; }
 .mapa-busqueda-fila .search-compact { margin: 0; }
+
+/* =========================================================================
+   DRON 360°: mapa de vuelos y selector de ubicación
+   ========================================================================= */
+.dron-mapa,
+.dron-mapa-selector {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  z-index: 1;
+}
+.dron-mapa { flex: 0 0 36%; min-height: 190px; }
+.dron-mapa.hidden { display: none; }
+.dron-mapa-selector { height: 190px; margin-top: 0.4rem; }
+.dron-mapa-selector.leaflet-grab { cursor: crosshair; }
+
+.dron-mapa-pie {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.35rem 0 0.5rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.dron-mapa-pie .mapa-notas-accion { margin-left: auto; }
+.dron-mapa-leyenda { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
+.dron-mapa-leyenda.hidden { display: none; }
+.dron-punto {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 0.3rem;
+  border: 2px solid var(--text-muted);
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.dron-punto.aprox { background: transparent; }
+
+/* Mismo código de color que la lista: azul = pública, ámbar = interna */
+.dron-pin {
+  --pin: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid var(--surface);
+  border-radius: 50%;
+  background: var(--pin);
+  color: var(--surface);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease;
+}
+.dron-pin.interna { --pin: var(--c-amber); }
+.dron-pin.aprox { background: var(--surface); border: 4px solid var(--pin); color: var(--heading); }
+.dron-pin.activo { transform: scale(1.3); box-shadow: 0 0 0 4px var(--accent-ring), 0 2px 6px rgba(0, 0, 0, 0.4); }
+
+.dron-popup { display: flex; flex-direction: column; gap: 0.3rem; }
+.dron-popup button {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+.dron-popup button:hover { border-color: var(--accent); }
+
+@media (max-width: 1024px) {
+  .dron-mapa { flex: 0 0 280px; }
+}
